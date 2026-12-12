@@ -1,609 +1,143 @@
-<!DOCTYPE html>
-<html lang="en">
-<head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>PingBoard</title>
-    <style>
-        :root {
-            --bg: #f6f2e8;
-            --panel: rgba(255, 255, 255, 0.84);
-            --ink: #1b2a2f;
-            --muted: #5d6a70;
-            --accent: #0f766e;
-            --accent-soft: #d7f3ee;
-            --danger: #c2410c;
-            --danger-soft: #ffe7db;
-            --border: rgba(27, 42, 47, 0.12);
-            --shadow: 0 18px 44px rgba(27, 42, 47, 0.08);
-        }
-
-        * {
-            box-sizing: border-box;
-        }
-
-        body {
-            margin: 0;
-            font-family: "Segoe UI", "Noto Sans KR", sans-serif;
-            color: var(--ink);
-            background:
-                radial-gradient(circle at top left, rgba(15, 118, 110, 0.14), transparent 28%),
-                radial-gradient(circle at top right, rgba(194, 65, 12, 0.14), transparent 22%),
-                var(--bg);
-        }
-
-        .page {
-            width: min(1160px, calc(100vw - 32px));
-            margin: 32px auto 56px;
-        }
-
-        .hero {
-            display: grid;
-            gap: 18px;
-            margin-bottom: 24px;
-        }
-
-        .hero h1 {
-            margin: 0;
-            font-size: clamp(2.2rem, 4vw, 4rem);
-            line-height: 0.95;
-            letter-spacing: -0.04em;
-        }
-
-        .hero p {
-            margin: 0;
-            max-width: 720px;
-            color: var(--muted);
-            font-size: 1rem;
-            line-height: 1.6;
-        }
-
-        .layout {
-            display: grid;
-            grid-template-columns: 320px 1fr;
-            gap: 20px;
-            align-items: start;
-        }
-
-        .panel {
-            background: var(--panel);
-            border: 1px solid var(--border);
-            border-radius: 24px;
-            box-shadow: var(--shadow);
-            backdrop-filter: blur(14px);
-        }
-
-        .panel-inner {
-            padding: 22px;
-        }
-
-        .summary-grid {
-            display: grid;
-            grid-template-columns: repeat(2, minmax(0, 1fr));
-            gap: 12px;
-            margin-top: 18px;
-        }
-
-        .summary-card {
-            padding: 14px;
-            border-radius: 18px;
-            background: rgba(255, 255, 255, 0.8);
-            border: 1px solid var(--border);
-        }
-
-        .summary-card strong {
-            display: block;
-            font-size: 1.5rem;
-            margin-top: 4px;
-        }
-
-        .summary-card span {
-            color: var(--muted);
-            font-size: 0.88rem;
-        }
-
-        form {
-            display: grid;
-            gap: 10px;
-            margin-top: 20px;
-        }
-
-        input,
-        select {
-            width: 100%;
-            border: 1px solid var(--border);
-            border-radius: 14px;
-            padding: 12px 14px;
-            font: inherit;
-            background: rgba(255, 255, 255, 0.92);
-        }
-
-        button {
-            border: none;
-            border-radius: 999px;
-            padding: 11px 16px;
-            font: inherit;
-            font-weight: 600;
-            cursor: pointer;
-            transition: transform 0.18s ease, opacity 0.18s ease, background 0.18s ease;
-        }
-
-        button:hover {
-            transform: translateY(-1px);
-        }
-
-        button.primary {
-            background: var(--accent);
-            color: white;
-        }
-
-        button.ghost {
-            background: rgba(27, 42, 47, 0.06);
-            color: var(--ink);
-        }
-
-        button.danger {
-            background: var(--danger-soft);
-            color: var(--danger);
-        }
-
-        .monitor-list {
-            display: grid;
-            gap: 16px;
-        }
-
-        .monitor-card {
-            overflow: hidden;
-        }
-
-        .monitor-card .panel-inner {
-            display: grid;
-            gap: 18px;
-        }
-
-        .topline {
-            display: flex;
-            justify-content: space-between;
-            gap: 16px;
-            align-items: flex-start;
-        }
-
-        .topline h2 {
-            margin: 0;
-            font-size: 1.15rem;
-        }
-
-        .url {
-            margin-top: 6px;
-            color: var(--muted);
-            word-break: break-all;
-        }
-
-        .badge {
-            padding: 7px 12px;
-            border-radius: 999px;
-            font-size: 0.86rem;
-            font-weight: 700;
-        }
-
-        .badge.up {
-            background: var(--accent-soft);
-            color: var(--accent);
-        }
-
-        .badge.down {
-            background: var(--danger-soft);
-            color: var(--danger);
-        }
-
-        .badge.unknown {
-            background: rgba(27, 42, 47, 0.08);
-            color: var(--muted);
-        }
-
-        .detail-grid {
-            display: grid;
-            grid-template-columns: repeat(4, minmax(0, 1fr));
-            gap: 12px;
-        }
-
-        .detail-grid div {
-            padding: 12px;
-            border-radius: 16px;
-            background: rgba(255, 255, 255, 0.78);
-            border: 1px solid var(--border);
-        }
-
-        .detail-grid span {
-            display: block;
-            color: var(--muted);
-            font-size: 0.8rem;
-            margin-bottom: 5px;
-        }
-
-        .actions {
-            display: flex;
-            flex-wrap: wrap;
-            gap: 10px;
-        }
-
-        .stack {
-            display: grid;
-            gap: 12px;
-        }
-
-        .tag-list {
-            display: flex;
-            flex-wrap: wrap;
-            gap: 8px;
-        }
-
-        .tag-chip {
-            padding: 6px 10px;
-            border-radius: 999px;
-            background: rgba(15, 118, 110, 0.08);
-            color: var(--accent);
-            font-size: 0.82rem;
-            font-weight: 600;
-        }
-
-        .checks {
-            display: grid;
-            gap: 8px;
-            padding-top: 4px;
-        }
-
-        .check-row {
-            display: flex;
-            justify-content: space-between;
-            gap: 12px;
-            align-items: center;
-            padding: 11px 12px;
-            border-radius: 14px;
-            background: rgba(255, 255, 255, 0.8);
-            border: 1px solid var(--border);
-            font-size: 0.92rem;
-        }
-
-        .empty {
-            color: var(--muted);
-            padding: 20px 0 4px;
-        }
-
-        .hint {
-            color: var(--muted);
-            font-size: 0.86rem;
-            line-height: 1.5;
-        }
-
-        @media (max-width: 960px) {
-            .layout {
-                grid-template-columns: 1fr;
-            }
-
-            .detail-grid {
-                grid-template-columns: repeat(2, minmax(0, 1fr));
-            }
-        }
-
-        @media (max-width: 640px) {
-            .page {
-                width: min(100vw - 20px, 1160px);
-                margin: 20px auto 40px;
-            }
-
-            .detail-grid {
-                grid-template-columns: 1fr;
-            }
-
-            .summary-grid {
-                grid-template-columns: 1fr 1fr;
-            }
-        }
-    </style>
-</head>
-<body>
-<main class="page">
-    <section class="hero">
-        <h1>PingBoard</h1>
-        <p>
-            Fast weekend ops board for checking whether your endpoints are healthy,
-            how fast they respond, and where failures are stacking up.
+<!doctype html>
+<html lang="ko">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <meta name="referrer" content="no-referrer" />
+    <title>서비스 현황 · PingBoard</title>
+    <link rel="icon" href="/logo.svg" />
+    <link rel="stylesheet" href="/styles.css" />
+    <script type="module" src="/desk.js"></script>
+  </head>
+  <body>
+    <header>
+      <div class="shell top">
+        <a class="word" href="/"><img src="/logo.svg" alt="" />PingBoard</a>
+        <nav aria-label="운영 화면">
+          <a id="overview-tab" href="#overview" aria-current="page">서비스 현황</a>
+          <a id="incidents-tab" href="#incidents">장애 기록 <span id="incident-count" hidden></span></a>
+        </nav>
+        <div class="session">
+          <span id="sync">연결 중</span>
+          <button id="refresh" aria-label="새로고침" title="새로고침" class="bare">
+            <svg
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.9"
+              stroke-linejoin="round"
+              stroke-linecap="round"
+              aria-hidden="true"
+            >
+              <path d="M20.5 11a8.5 8.5 0 1 0-2 7M21 4v7h-7" />
+            </svg>
+          </button>
+          <form action="/logout" method="post">
+            <input id="logout-token" name="_csrf" type="hidden" /><button id="logout" disabled>
+              로그아웃
+            </button>
+          </form>
+        </div>
+      </div>
+    </header>
+    <main class="shell">
+      <section class="heading">
+        <div>
+          <p id="meta">운영 대시보드</p>
+          <h1 id="title">서비스 현황</h1>
+        </div>
+        <div class="tools">
+          <select id="environment" aria-label="환경 선택">
+            <option value="">모든 환경</option>
+          </select>
+          <button id="create" disabled class="primary">
+            <span aria-hidden="true">＋</span> 서비스 등록
+          </button>
+          <button id="export" hidden>목록 CSV</button>
+        </div>
+      </section>
+      <p id="notice" role="status" hidden></p>
+      <section id="summary" class="panel summary" aria-label="선택한 환경의 상태" hidden></section>
+      <div id="attention" hidden></div>
+      <section class="panel board" id="board" aria-label="점검 목록">
+        <div class="bar">
+          <h2 id="list-title">서비스 <span id="count"></span></h2>
+          <div class="filters">
+            <div class="search">
+              <svg
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="2"
+                stroke-linecap="round"
+                aria-hidden="true"
+              >
+                <circle cx="10" cy="10" r="7" />
+                <path d="m16 16 5 5" />
+              </svg>
+              <input
+                type="search"
+                id="search"
+                aria-label="검색"
+                maxlength="100"
+                placeholder="서비스명 또는 태그"
+              />
+            </div>
+            <select id="state" aria-label="상태 선택">
+              <option value="">모든 상태</option>
+            </select>
+          </div>
+        </div>
+        <div id="labels" class="labels grid" aria-hidden="true"></div>
+        <div id="rows"><p class="empty">점검 결과를 가져오고 있습니다.</p></div>
+        <div class="pager" id="pager" hidden></div>
+        <div class="legend" id="legend">
+          <span>최근 24시간 · 한 칸은 1시간</span>
+          <div><span>정상</span><span>일부 실패</span><span>실패</span><span>기록 없음</span></div>
+        </div>
+      </section>
+      <footer>
+        <span id="detail"></span>
+        <label class="auto"><input id="automatic" type="checkbox" checked />15초마다 화면 갱신</label>
+      </footer>
+    </main>
+    <dialog aria-labelledby="dialog-title" id="modal">
+      <div class="modal-header">
+        <h2 id="dialog-title"></h2>
+        <button class="bare" aria-label="닫기" id="close">✕</button>
+      </div>
+      <p id="modal-notice" role="status" hidden></p>
+      <div id="content" class="stack"></div>
+    </dialog>
+    <template id="editor">
+      <form id="monitor-form" class="stack">
+        <label
+          >서비스 이름<input name="name" maxlength="100" placeholder="예) 결제 서비스" required
+        /></label>
+        <label>점검 주소<select name="url" required></select></label>
+        <p class="hint">
+          직접 관리하는 상태 확인 주소를 서버의 PINGBOARD_TARGETS에 등록하면 선택할 수 있습니다. 응답
+          코드 200~299를 성공으로 기록합니다.
         </p>
-    </section>
-
-    <section class="layout">
-        <aside class="panel">
-            <div class="panel-inner">
-                <h2>Ops Snapshot</h2>
-                <div id="summary" class="summary-grid"></div>
-
-                <form id="monitor-form">
-                    <input id="name" name="name" placeholder="Monitor name" required />
-                    <input id="url" name="url" placeholder="https://example.com/health" required />
-                    <select id="environment" name="environment" required>
-                        <option value="prod">prod</option>
-                        <option value="staging">staging</option>
-                        <option value="dev" selected>dev</option>
-                    </select>
-                    <input id="tags" name="tags" placeholder="critical, public, payments" />
-                    <input id="intervalSeconds" name="intervalSeconds" type="number" min="30" max="3600" value="60" required />
-                    <button class="primary" type="submit">Add Monitor</button>
-                </form>
-
-                <div class="stack">
-                    <select id="environment-filter" name="environment-filter">
-                        <option value="">All environments</option>
-                        <option value="prod">prod</option>
-                        <option value="staging">staging</option>
-                        <option value="dev">dev</option>
-                    </select>
-                </div>
-
-                <p class="hint">
-                    Register endpoints here, then use the cards on the right to run checks,
-                    pause noisy monitors, and inspect the latest failures.
-                </p>
-            </div>
-        </aside>
-
-        <section class="monitor-list" id="monitor-list"></section>
-    </section>
-</main>
-
-<script>
-    const summaryEl = document.getElementById("summary");
-    const monitorListEl = document.getElementById("monitor-list");
-    const formEl = document.getElementById("monitor-form");
-    const environmentFilterEl = document.getElementById("environment-filter");
-
-    function currentEnvironmentQuery() {
-        const env = environmentFilterEl.value;
-        return env ? `?environment=${encodeURIComponent(env)}` : "";
-    }
-
-    async function request(path, options = {}) {
-        const resolvedPath = path.startsWith("http") ? path : new URL(path, window.location.origin).toString();
-        const response = await fetch(resolvedPath, {
-            headers: { "Content-Type": "application/json" },
-            ...options,
-        });
-        if (!response.ok) {
-            const error = await response.json().catch(() => ({ message: "Request failed" }));
-            throw new Error(error.message || "Request failed");
-        }
-        if (response.status === 204) {
-            return null;
-        }
-        return response.json();
-    }
-
-    function formatDate(value) {
-        if (!value) return "-";
-        return new Date(value).toLocaleString();
-    }
-
-    function statusClass(status) {
-        return String(status || "UNKNOWN").toLowerCase();
-    }
-
-    function renderSummary(summary) {
-        const cards = [
-            ["Total", summary.totalMonitors],
-            ["Active", summary.activeMonitors],
-            ["Healthy", summary.upMonitors],
-            ["Down", summary.downMonitors],
-            ["Avg ms", summary.averageLatencyMs],
-        ];
-        summaryEl.innerHTML = cards.map(([label, value]) => `
-            <div class="summary-card">
-                <span>${label}</span>
-                <strong>${value}</strong>
-            </div>
-        `).join("");
-    }
-
-    function renderChecks(checks) {
-        if (!checks.length) {
-            return `<div class="empty">No checks yet. Run one manually to seed history.</div>`;
-        }
-        return `
-            <div class="checks">
-                ${checks.map(check => `
-                    <div class="check-row">
-                        <strong>${check.status}</strong>
-                        <span>${check.httpStatus ?? "-"} / ${check.latencyMs ?? "-"}ms / ${formatDate(check.checkedAt)}</span>
-                    </div>
-                `).join("")}
-            </div>
-        `;
-    }
-
-    async function loadChecks(monitorId) {
-        const checks = await request(`/api/monitors/${monitorId}/checks`);
-        const checksEl = document.getElementById(`checks-${monitorId}`);
-        checksEl.innerHTML = renderChecks(checks);
-    }
-
-    function renderTags(tags) {
-        if (!tags || !tags.length) {
-            return `<span class="tag-chip">untagged</span>`;
-        }
-        return tags.map(tag => `<span class="tag-chip">${tag}</span>`).join("");
-    }
-
-    function renderMonitors(monitors) {
-        if (!monitors.length) {
-            monitorListEl.innerHTML = `
-                <section class="panel monitor-card">
-                    <div class="panel-inner">
-                        <h2>No monitors yet</h2>
-                        <p class="empty">Create your first endpoint on the left and start checking it right away.</p>
-                    </div>
-                </section>
-            `;
-            return;
-        }
-
-        monitorListEl.innerHTML = monitors.map(monitor => `
-            <article class="panel monitor-card">
-                <div class="panel-inner">
-                    <div class="topline">
-                        <div>
-                            <h2>${monitor.name}</h2>
-                            <div class="url">${monitor.url}</div>
-                            <div class="tag-list" style="margin-top: 10px;">
-                                <span class="tag-chip">${monitor.environment}</span>
-                                ${renderTags(monitor.tags)}
-                            </div>
-                        </div>
-                        <span class="badge ${statusClass(monitor.status)}">${monitor.status}</span>
-                    </div>
-
-                    <div class="detail-grid">
-                        <div>
-                            <span>Interval</span>
-                            <strong>${monitor.intervalSeconds}s</strong>
-                        </div>
-                        <div>
-                            <span>Last latency</span>
-                            <strong>${monitor.lastLatencyMs ?? "-"} ms</strong>
-                        </div>
-                        <div>
-                            <span>Failures</span>
-                            <strong>${monitor.consecutiveFailures}</strong>
-                        </div>
-                        <div>
-                            <span>Last success</span>
-                            <strong>${monitor.lastSuccessCheckedAt ? new Date(monitor.lastSuccessCheckedAt).toLocaleTimeString() : "-"}</strong>
-                        </div>
-                    </div>
-
-                    <div class="actions">
-                        <button class="primary" data-action="check" data-id="${monitor.id}">Run check</button>
-                        <button class="ghost" data-action="edit" data-id="${monitor.id}">Edit monitor</button>
-                        <button class="${monitor.active ? "danger" : "ghost"}" data-action="${monitor.active ? "pause" : "resume"}" data-id="${monitor.id}">
-                            ${monitor.active ? "Pause monitor" : "Resume + check"}
-                        </button>
-                        <button class="ghost" data-action="history" data-id="${monitor.id}">Load history</button>
-                    </div>
-
-                    <div class="hint">
-                        Active: <strong>${monitor.active ? "Yes" : "No"}</strong> |
-                        Last checked: <strong>${formatDate(monitor.lastCheckedAt)}</strong> |
-                        Paused at: <strong>${formatDate(monitor.pausedAt)}</strong> |
-                        Resumed at: <strong>${formatDate(monitor.lastResumedAt)}</strong> |
-                        Last error: <strong>${monitor.lastError ?? "-"}</strong>
-                    </div>
-
-                    <div id="checks-${monitor.id}"></div>
-                </div>
-            </article>
-        `).join("");
-    }
-
-    async function refresh() {
-        const query = currentEnvironmentQuery();
-        const [summary, monitors] = await Promise.all([
-            request(`/api/monitors/summary${query}`),
-            request(`/api/monitors${query}`),
-        ]);
-        renderSummary(summary);
-        renderMonitors(monitors);
-    }
-
-    formEl.addEventListener("submit", async (event) => {
-        event.preventDefault();
-        const payload = {
-            name: document.getElementById("name").value,
-            url: document.getElementById("url").value,
-            environment: document.getElementById("environment").value,
-            tags: document.getElementById("tags").value
-                .split(",")
-                .map(tag => tag.trim())
-                .filter(Boolean),
-            intervalSeconds: Number(document.getElementById("intervalSeconds").value),
-        };
-
-        try {
-            await request("/api/monitors", {
-                method: "POST",
-                body: JSON.stringify(payload),
-            });
-            formEl.reset();
-            document.getElementById("environment").value = "dev";
-            document.getElementById("intervalSeconds").value = 60;
-            await refresh();
-        } catch (error) {
-            alert(error.message);
-        }
-    });
-
-    environmentFilterEl.addEventListener("change", async () => {
-        await refresh();
-    });
-
-    monitorListEl.addEventListener("click", async (event) => {
-        const button = event.target.closest("button[data-action]");
-        if (!button) return;
-
-        const monitorId = button.dataset.id;
-        const action = button.dataset.action;
-
-        try {
-            if (action === "check") {
-                await request(`/api/monitors/${monitorId}/checks`, { method: "POST" });
-                await refresh();
-                await loadChecks(monitorId);
-                return;
-            }
-            if (action === "edit") {
-                const monitors = await request("/api/monitors");
-                const monitor = monitors.find(item => String(item.id) === String(monitorId));
-                if (!monitor) return;
-
-                const name = prompt("Monitor name", monitor.name);
-                if (!name) return;
-                const url = prompt("Monitor URL", monitor.url);
-                if (!url) return;
-                const environment = prompt("Environment", monitor.environment);
-                if (!environment) return;
-                const tags = prompt("Tags (comma separated)", (monitor.tags || []).join(", "));
-                const intervalSeconds = prompt("Interval seconds", monitor.intervalSeconds);
-                if (!intervalSeconds) return;
-
-                await request(`/api/monitors/${monitorId}`, {
-                    method: "PATCH",
-                    body: JSON.stringify({
-                        name,
-                        url,
-                        environment,
-                        tags: tags ? tags.split(",").map(tag => tag.trim()).filter(Boolean) : [],
-                        intervalSeconds: Number(intervalSeconds),
-                    }),
-                });
-                await refresh();
-                return;
-            }
-            if (action === "pause" || action === "resume") {
-                await request(`/api/monitors/${monitorId}/${action}`, { method: "POST" });
-                await refresh();
-                if (action === "resume") {
-                    await loadChecks(monitorId);
-                }
-                return;
-            }
-            if (action === "history") {
-                await loadChecks(monitorId);
-            }
-        } catch (error) {
-            alert(error.message);
-        }
-    });
-
-    refresh().catch((error) => {
-        monitorListEl.innerHTML = `<section class="panel monitor-card"><div class="panel-inner"><p class="empty">${error.message}</p></div></section>`;
-    });
-</script>
-</body>
+        <div class="columns">
+          <label
+            >환경<input name="environment" value="prod" required maxlength="30" placeholder="prod"
+          /></label>
+          <label
+            >주기 (초)<input
+              name="intervalSeconds"
+              type="number"
+              value="60"
+              min="30"
+              max="3600"
+              step="1"
+              required
+          /></label>
+        </div>
+        <label>태그 (선택)<input name="tags" maxlength="1020" placeholder="주문, 고객용" /></label>
+        <p class="hint">쉼표로 구분해 최대 20개까지 입력하세요.</p>
+        <button class="primary">등록</button>
+      </form>
+    </template>
+  </body>
 </html>

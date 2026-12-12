@@ -25,7 +25,7 @@ public class RenderPostgresDataSourceConfig {
         HikariDataSource dataSource = new HikariDataSource();
         dataSource.setDriverClassName(driverClassName);
 
-        if (rawUrl != null && rawUrl.startsWith("postgresql://")) {
+        if (rawUrl != null && (rawUrl.startsWith("postgresql://") || rawUrl.startsWith("postgres://"))) {
             ParsedPostgresUrl parsed = ParsedPostgresUrl.parse(rawUrl);
             dataSource.setJdbcUrl(parsed.jdbcUrl());
             dataSource.setUsername(StringUtils.hasText(explicitUsername) ? explicitUsername : parsed.username());
@@ -40,17 +40,31 @@ public class RenderPostgresDataSourceConfig {
     }
 
     record ParsedPostgresUrl(String jdbcUrl, String username, String password) {
+        private static String decode(String value) {
+            return java.net.URLDecoder.decode(value.replace("+", "%2B"), java.nio.charset.StandardCharsets.UTF_8);
+        }
+
+        @Override
+        public String toString() {
+            return "ParsedPostgresUrl[redacted]";
+        }
+
         static ParsedPostgresUrl parse(String rawUrl) {
             try {
                 URI uri = new URI(rawUrl);
-                String[] credentials = uri.getUserInfo().split(":", 2);
-                String username = credentials[0];
-                String password = credentials.length > 1 ? credentials[1] : "";
+                if (uri.getHost() == null || uri.getRawPath().length() <= 1 || uri.getFragment() != null) {
+                    throw new IllegalArgumentException("Invalid PostgreSQL connection string");
+                }
+                String userInfo = uri.getRawUserInfo();
+                String[] credentials = userInfo == null ? new String[0] : userInfo.split(":", 2);
+                String username = credentials.length > 0 ? decode(credentials[0]) : null;
+                String password = credentials.length > 1 ? decode(credentials[1]) : null;
                 int port = uri.getPort() == -1 ? 5432 : uri.getPort();
-                String jdbcUrl = "jdbc:postgresql://" + uri.getHost() + ":" + port + uri.getPath();
+                String jdbcUrl = "jdbc:postgresql://" + uri.getHost() + ":" + port + uri.getRawPath()
+                        + (uri.getRawQuery() == null ? "" : "?" + uri.getRawQuery());
                 return new ParsedPostgresUrl(jdbcUrl, username, password);
             } catch (URISyntaxException ex) {
-                throw new IllegalArgumentException("Invalid PostgreSQL connection string", ex);
+                throw new IllegalArgumentException("Invalid PostgreSQL connection string");
             }
         }
     }

@@ -1,7 +1,5 @@
 package com.pingboard.monitor.service;
 
-import com.pingboard.alert.config.AlertProperties;
-import com.pingboard.alert.service.MonitorAlertService;
 import com.pingboard.monitor.api.dto.CreateMonitorRequest;
 import com.pingboard.monitor.api.dto.DashboardSummaryResponse;
 import com.pingboard.monitor.api.dto.UpdateMonitorRequest;
@@ -9,6 +7,7 @@ import com.pingboard.monitor.domain.CheckResult;
 import com.pingboard.monitor.domain.Monitor;
 import com.pingboard.monitor.domain.MonitorStatus;
 import com.pingboard.monitor.repository.CheckResultRepository;
+import com.pingboard.monitor.repository.IncidentRepository;
 import com.pingboard.monitor.repository.MonitorRepository;
 import java.time.Instant;
 import java.util.List;
@@ -18,135 +17,113 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.util.StringUtils;
 
 @Slf4j
 @Service
 @RequiredArgsConstructor
 public class MonitorService {
-
-    private final MonitorRepository monitorRepository;
-    private final CheckResultRepository checkResultRepository;
-    private final HttpPingClient httpPingClient;
-    private final MonitorAlertService monitorAlertService;
-    private final AlertProperties alertProperties;
+    private final MonitorRepository monitors;
+    private final CheckResultRepository checks;
+    private final IncidentRepository incidents;
+    private final CheckRunner runner;
+    private final TransactionTemplate transaction;
+    private final TargetCatalog targets;
 
     @Transactional
     public Monitor create(CreateMonitorRequest request) {
-        Set<String> tags = sanitizeTags(request.tags());
-        Monitor monitor = new Monitor(
-                request.name(),
-                request.url(),
-                request.intervalSeconds(),
-                request.environment().trim().toLowerCase(Locale.ROOT),
-                tags
-        );
-        return monitorRepository.save(monitor);
+        targets.require(request.url());
+        return monitors.save(new Monitor(request.name().strip(), request.url(), request.intervalSeconds(),
+                request.environment().strip().toLowerCase(Locale.ROOT), sanitizeTags(request.tags())));
     }
 
     @Transactional(readOnly = true)
     public List<Monitor> findAll(String environment) {
-        if (!StringUtils.hasText(environment)) {
-            return monitorRepository.findAll();
-        }
-        return monitorRepository.findAllByEnvironmentIgnoreCaseOrderByIdAsc(environment.trim());
+        if (!StringUtils.hasText(environment)) return monitors.findAll();
+        return monitors.findAllByEnvironmentIgnoreCaseOrderByIdAsc(environment.trim());
     }
 
     @Transactional(readOnly = true)
     public DashboardSummaryResponse getSummary(String environment) {
-        List<Monitor> monitors = findAll(environment);
-        long total = monitors.size();
-        long active = monitors.stream().filter(Monitor::isActive).count();
-        long down = monitors.stream().filter(monitor -> monitor.getStatus() == MonitorStatus.DOWN).count();
-        long up = monitors.stream().filter(monitor -> monitor.getStatus() == MonitorStatus.UP).count();
-        double averageLatency = monitors.stream()
-                .map(Monitor::getLastLatencyMs)
-                .filter(latency -> latency != null)
-                .mapToLong(Long::longValue)
-                .average()
-                .orElse(0);
-        return new DashboardSummaryResponse(total, active, up, down, Math.round(averageLatency));
+        List<Monitor> all = findAll(environment);
+        List<Monitor> active = all.stream().filter(Monitor::isActive).toList();
+        long down = active.stream().filter(m -> m.getStatus() == MonitorStatus.DOWN).count();
+        long up = active.stream().filter(m -> m.getStatus() == MonitorStatus.UP).count();
+        double average = active.stream().map(Monitor::getLastLatencyMs)
+                .filter(java.util.Objects::nonNull).mapToLong(Long::longValue).average().orElse(0);
+        return new DashboardSummaryResponse(all.size(), active.size(), up, down, Math.round(average));
     }
 
     @Transactional(readOnly = true)
-    public Monitor findById(Long monitorId) {
-        return monitorRepository.findById(monitorId)
-                .orElseThrow(() -> new MonitorNotFoundException(monitorId));
+    public Monitor findById(Long id) {
+        return monitors.findById(id).orElseThrow(() -> new MonitorNotFoundException(id));
     }
 
     @Transactional(readOnly = true)
-    public List<CheckResult> findRecentChecks(Long monitorId) {
-        findById(monitorId);
-        return checkResultRepository.findTop20ByMonitorIdOrderByCheckedAtDesc(monitorId);
+    public List<CheckResult> findRecentChecks(Long id) {
+        Monitor monitor = findById(id);
+        return checks.findTop20ByMonitorIdOrderByCheckedAtDesc(id).stream()
+                .filter(c -> monitor.getTargetChangedAt() == null
+                        || !c.getCheckedAt().isBefore(monitor.getTargetChangedAt())).toList();
     }
 
-    @Transactional
     public CheckResult runCheck(Long monitorId) {
-        Monitor monitor = findById(monitorId);
-        MonitorStatus previousStatus = monitor.getStatus();
-        PingResult pingResult = httpPingClient.ping(monitor.getUrl());
-        Instant checkedAt = Instant.now();
-
-        monitor.applyCheckResult(
-                pingResult.status(),
-                pingResult.httpStatus(),
-                pingResult.latencyMs(),
-                pingResult.errorMessage(),
-                checkedAt
-        );
-
-        CheckResult checkResult = new CheckResult(
-                monitor,
-                pingResult.status(),
-                pingResult.httpStatus(),
-                pingResult.latencyMs(),
-                pingResult.errorMessage()
-        );
-
-        if (monitor.shouldNotifyFailure(alertProperties.getFailureThreshold())) {
-            monitorAlertService.notifyFailure(monitor);
-            monitor.markAlertSent(MonitorStatus.DOWN, checkedAt);
-        } else if (monitor.shouldNotifyRecovery(previousStatus)) {
-            monitorAlertService.notifyRecovery(monitor);
-            monitor.markAlertSent(MonitorStatus.UP, checkedAt);
-        }
-
-        log.info("Monitor {} checked with status {}", monitor.getName(), pingResult.status());
-        return checkResultRepository.save(checkResult);
+        return runner.run(monitorId, false);
     }
 
     @Transactional
-    public Monitor update(Long monitorId, UpdateMonitorRequest request) {
-        Monitor monitor = findById(monitorId);
-        monitor.updateDetails(
-                request.name(),
-                request.url(),
-                request.intervalSeconds(),
-                request.environment().trim().toLowerCase(Locale.ROOT),
-                sanitizeTags(request.tags())
-        );
+    public Monitor update(Long id, UpdateMonitorRequest request) {
+        return update(id, request, null);
+    }
+
+    @Transactional
+    public Monitor update(Long id, UpdateMonitorRequest request, String expectedRevision) {
+        targets.require(request.url());
+        Monitor monitor = locked(id);
+        if (expectedRevision != null && !expectedRevision.equals(String.valueOf(monitor.getConfigurationChangedAt()))) {
+            throw new IllegalStateException("다른 창에서 설정을 변경했습니다. 새로고침 후 다시 시도하세요.");
+        }
+        if (!monitor.getUrl().equals(request.url())) {
+            incidents.findFirstByMonitorIdAndClosedAtIsNull(id)
+                    .ifPresent(i -> i.close("REPLACED", Instant.now()));
+        }
+        monitor.updateDetails(request.name().strip(), request.url(), request.intervalSeconds(),
+                request.environment().strip().toLowerCase(Locale.ROOT), sanitizeTags(request.tags()));
         return monitor;
     }
 
     @Transactional
-    public Monitor pause(Long monitorId) {
-        Monitor monitor = findById(monitorId);
+    public Monitor pause(Long id) {
+        Monitor monitor = locked(id);
         monitor.pause();
         return monitor;
     }
 
-    @Transactional
-    public Monitor resume(Long monitorId) {
-        Monitor monitor = findById(monitorId);
-        monitor.resume();
-        runCheck(monitorId);
-        return monitor;
+    public Monitor resume(Long id) {
+        Boolean changed = transaction.execute(status -> {
+            Monitor monitor = locked(id);
+            if (monitor.isActive()) return false;
+            targets.require(monitor.getUrl());
+            monitor.resume();
+            return true;
+        });
+        if (Boolean.TRUE.equals(changed)) runCheck(id);
+        return findById(id);
     }
 
-    @Transactional
     public void runScheduledChecks() {
-        monitorRepository.findAllByActiveTrueOrderByIdAsc()
-                .forEach(monitor -> runCheck(monitor.getId()));
+        for (Long id : monitors.activeIds()) {
+            try {
+                runner.run(id, true);
+            } catch (RuntimeException ex) {
+                log.warn("Check unavailable for monitor {} ({})", id, ex.getClass().getSimpleName());
+            }
+        }
+    }
+
+    private Monitor locked(Long id) {
+        return monitors.lockById(id).orElseThrow(() -> new MonitorNotFoundException(id));
     }
 
     private Set<String> sanitizeTags(List<String> tags) {

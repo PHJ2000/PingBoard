@@ -1,8 +1,19 @@
+server:
+  port: ${PORT:8080}
+  address: ${PINGBOARD_BIND:127.0.0.1}
+  servlet:
+    session:
+      timeout: 30m
+      cookie:
+        same-site: strict
+        http-only: true
+  shutdown: graceful
+
 spring:
   application:
     name: pingboard
   datasource:
-    url: jdbc:h2:mem:pingboard;MODE=PostgreSQL;DB_CLOSE_DELAY=-1;DB_CLOSE_ON_EXIT=FALSE
+    url: jdbc:h2:file:./runtime/data/pingboard;MODE=PostgreSQL;DB_CLOSE_ON_EXIT=FALSE
     driver-class-name: org.h2.Driver
     username: sa
     password:
@@ -30,7 +41,7 @@ management:
     health:
       probes:
         enabled: true
-      show-details: always
+      show-details: when_authorized
   metrics:
     tags:
       application: pingboard
@@ -39,7 +50,8 @@ pingboard:
   checker:
     connect-timeout: 3s
     read-timeout: 5s
-    scheduler-delay: 30s
+    scheduler-delay: 5s
+    targets: ${PINGBOARD_TARGETS:http://127.0.0.1:${server.port}/actuator/health}
   alerts:
     enabled: ${PINGBOARD_ALERTS_ENABLED:false}
     provider: ${PINGBOARD_ALERTS_PROVIDER:DISCORD}
@@ -47,13 +59,14 @@ pingboard:
     failure-threshold: ${PINGBOARD_ALERTS_FAILURE_THRESHOLD:3}
     app-base-url: ${PINGBOARD_APP_BASE_URL:http://localhost:8080}
   security:
+    metrics-public: ${PINGBOARD_METRICS_PUBLIC:false}
     operator:
       username: ${PINGBOARD_OPERATOR_USERNAME:operator}
-      password: ${PINGBOARD_OPERATOR_PASSWORD:pingboard123!}
+      password: ${PINGBOARD_OPERATOR_PASSWORD:}
       role: ${PINGBOARD_OPERATOR_ROLE:OPERATOR}
 
 sentry:
-  traces-sample-rate: 1.0
+  traces-sample-rate: 0.05
 
 ---
 spring:
@@ -64,4 +77,4 @@ spring:
     url: jdbc:postgresql://localhost:5432/pingboard
     driver-class-name: org.postgresql.Driver
     username: pingboard
-    password: pingboard
+    password: ${SPRING_DATASOURCE_PASSWORD:}

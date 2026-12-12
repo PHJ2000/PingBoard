@@ -10,7 +10,8 @@ import org.springframework.http.MediaType;
 import org.springframework.stereotype.Service;
 import org.springframework.util.StringUtils;
 import org.springframework.web.client.RestClient;
-import org.springframework.web.client.RestClientException;
+import java.time.Duration;
+import com.pingboard.monitor.service.SimpleClientHttpRequestFactoryBuilder;
 
 @Slf4j
 @Service
@@ -30,28 +31,22 @@ public class WebhookMonitorAlertService implements MonitorAlertService {
     }
 
     private void send(String message) {
-        if (!alertProperties.isEnabled() || !StringUtils.hasText(alertProperties.getWebhookUrl())) {
-            return;
+        if (!StringUtils.hasText(alertProperties.getWebhookUrl())) {
+            throw new IllegalStateException("Webhook URL is required when alerts are enabled.");
         }
-
-        try {
-            RestClient.create()
-                    .post()
-                    .uri(alertProperties.getWebhookUrl())
-                    .contentType(MediaType.APPLICATION_JSON)
-                    .body(payload(message))
-                    .retrieve()
-                    .toBodilessEntity();
-        } catch (RestClientException ex) {
-            log.warn("Failed to send webhook alert: {}", ex.getMessage());
-        }
+        var requestFactory = new SimpleClientHttpRequestFactoryBuilder(Duration.ofSeconds(3),
+                Duration.ofSeconds(5)).build();
+        var status = RestClient.builder().requestFactory(requestFactory).build()
+                .post().uri(alertProperties.getWebhookUrl()).contentType(MediaType.APPLICATION_JSON)
+                .body(payload(message)).retrieve().toBodilessEntity().getStatusCode();
+        if (!status.is2xxSuccessful()) throw new IllegalStateException("Delivery was not accepted.");
     }
 
     private Map<String, Object> payload(String message) {
         if (alertProperties.getProvider() == AlertProvider.SLACK) {
-            return Map.of("text", message);
+            return Map.of("text", message.replace("<", "&lt;").replace(">", "&gt;"));
         }
-        return Map.of("content", message);
+        return Map.of("content", message, "allowed_mentions", Map.of("parse", java.util.List.of()));
     }
 
     private String formatFailureMessage(Monitor monitor) {

@@ -21,6 +21,8 @@ public record MonitorResponse(
         Instant pausedAt,
         Instant lastResumedAt,
         int consecutiveFailures,
+        Instant configurationChangedAt,
+        Instant lastAlertFailureAt,
         Instant createdAt
 ) {
     public static MonitorResponse from(Monitor monitor) {
@@ -41,6 +43,8 @@ public record MonitorResponse(
                 monitor.getPausedAt(),
                 monitor.getLastResumedAt(),
                 monitor.getConsecutiveFailures(),
+                monitor.getConfigurationChangedAt(),
+                monitor.getLastAlertFailureAt(),
                 monitor.getCreatedAt()
         );
     }

@@ -46,3 +46,9 @@ Run this before calling the platform production-ready:
 2. Application service
 3. Secret values
 4. Alerting configuration
+
+## Local file mode and the incident schema
+
+Stop the process and make a dated copy of the complete runtime/data directory outside the application folder. Keep restrictive permissions. For a recovery drill, place the copy in a separate folder with a fresh distribution, bind to loopback, disable alerts and restrict PINGBOARD_TARGETS to the local self-check before launch. Compare the monitor count, paused state, check history, incidents and handoff notes. Never start two processes against the same H2 file.
+
+For PostgreSQL, retain a pre-upgrade snapshot and restore it into a fresh database for verification. Version 1.0 adds configuration timestamps, target-change tracking, alert status, check history indexes and an incidents table. Prior samples remain stored. Incidents start with the first new failed observation. If an upgrade must be rolled back, keep the newer database intact and run the previous program on a restored copy.

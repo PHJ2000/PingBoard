@@ -1,6 +1,9 @@
 package com.pingboard.monitor.service;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import com.pingboard.monitor.repository.IncidentRepository;
+import org.junit.jupiter.api.BeforeEach;
 
 import com.pingboard.alert.config.AlertProperties;
 import com.pingboard.alert.service.MonitorAlertService;
@@ -18,7 +21,12 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.context.annotation.Bean;
 
-@SpringBootTest
+@SpringBootTest(properties = {
+        "pingboard.alerts.enabled=true",
+        "spring.datasource.url=jdbc:h2:mem:service_test;MODE=PostgreSQL;DB_CLOSE_ON_EXIT=FALSE",
+        "spring.datasource.driver-class-name=org.h2.Driver",
+        "spring.profiles.active=test"
+})
 class MonitorServiceTest {
 
     @Autowired
@@ -35,6 +43,28 @@ class MonitorServiceTest {
 
     @Autowired
     private StubHttpPingClient stubHttpPingClient;
+
+    @Autowired
+    private IncidentRepository incidentRepository;
+    @Autowired
+    private DeskService desk;
+
+    @BeforeEach
+    void reset() {
+        incidentRepository.deleteAll();
+        checkResultRepository.deleteAll();
+        monitorRepository.deleteAll();
+        recordingAlertService.failureCount = 0;
+        recordingAlertService.recoveryCount = 0;
+        recordingAlertService.unavailable = false;
+        stubHttpPingClient.throwFor = null;
+        stubHttpPingClient.duringCheck = null;
+        stubHttpPingClient.nextResult = PingResult.success(200, 42L);
+    }
+
+    private Monitor create(String path) {
+        return monitorService.create(new CreateMonitorRequest("주문", "https://example.com/" + path, 60, "prod", List.of("ops")));
+    }
 
     @Test
     void createsMonitorAndPersistsManualCheck() {
@@ -111,14 +141,118 @@ class MonitorServiceTest {
         assertThat(updated.getTags()).containsExactlyInAnyOrder("critical", "public");
     }
 
+    @Test
+    void onlyDueChecksRunAndOneFailureDoesNotRollbackTheRest() {
+        Monitor first = create("dev");
+        Monitor second = create("prod");
+        stubHttpPingClient.throwFor = first.getUrl();
+        monitorService.runScheduledChecks();
+        monitorService.runScheduledChecks();
+        assertThat(monitorService.findRecentChecks(first.getId())).isEmpty();
+        assertThat(monitorService.findRecentChecks(second.getId())).hasSize(1);
+        var checked = monitorService.findById(second.getId());
+        assertThat(checked.dueAt(checked.getLastCheckedAt().plusSeconds(59))).isFalse();
+        assertThat(checked.dueAt(checked.getLastCheckedAt().plusSeconds(60))).isTrue();
+    }
+
+    @Test
+    void simultaneousChecksAndResultsAfterPauseAreRejected() {
+        var id = create("prod").getId();
+        stubHttpPingClient.duringCheck = () -> {
+            assertThatThrownBy(() -> monitorService.runCheck(id)).isInstanceOf(IllegalStateException.class);
+            monitorService.pause(id);
+        };
+        assertThatThrownBy(() -> monitorService.runCheck(id)).isInstanceOf(IllegalStateException.class);
+        assertThat(monitorService.findRecentChecks(id)).isEmpty();
+        assertThat(monitorService.findById(id).isActive()).isFalse();
+    }
+
+    @Test
+    void incidentStaysOpenWhilePausedAndHandoffIsPreservedAfterRecovery() {
+        Long id = create("prod").getId();
+        stubHttpPingClient.nextResult = PingResult.failure(503, 18, "HTTP 503");
+        monitorService.runCheck(id);
+        monitorService.runCheck(id);
+        monitorService.pause(id);
+        var status = desk.overview();
+        assertThat(status.open()).hasSize(1);
+        assertThat(status.open().getFirst().getFailures()).isEqualTo(2);
+        assertThat(monitorService.getSummary(null).downMonitors()).isZero();
+        var series = status.services().getFirst().hours();
+        assertThat(series).hasSize(1);
+        assertThat(series.getFirst().hour()).isEqualTo(23);
+        assertThat(series.getFirst().total()).isEqualTo(2);
+        assertThat(series.getFirst().successes()).isZero();
+        var incident = status.open().getFirst().getId();
+        var ack = desk.acknowledge(incident, "운영자");
+        assertThat(ack.getAcknowledgedAt()).isNotNull();
+        var note = desk.handoff(incident, "서비스 확인 중", null, "운영자");
+        assertThatThrownBy(() -> desk.handoff(incident, "덮어쓰기", null, "다른 사람"))
+                .isInstanceOf(IllegalStateException.class);
+        desk.handoff(incident, "배포 복구", note.getNotedAt(), "운영자");
+        stubHttpPingClient.nextResult = PingResult.success(204, 12);
+        monitorService.resume(id);
+        var after = desk.overview();
+        assertThat(after.open()).isEmpty();
+        assertThat(after.recent()).hasSize(1);
+        assertThat(after.recent().getFirst().getNote()).isEqualTo("배포 복구");
+        assertThat(after.recent().getFirst().getOutcome()).isEqualTo("RECOVERED");
+        assertThat(after.services().getFirst().hours().getFirst().successes()).isOne();
+    }
+
+    @Test
+    void changeOfTargetResetsObservationsWithoutInventingRecovery() {
+        var original = create("old");
+        stubHttpPingClient.nextResult = PingResult.failure(null, 12, "unavailable");
+        monitorService.runCheck(original.getId());
+        var change = new UpdateMonitorRequest("새 대상", "https://example.com/new", 90, "demo", List.of());
+        monitorService.update(original.getId(), change, original.getConfigurationChangedAt().toString());
+        assertThatThrownBy(() -> monitorService.update(original.getId(), change, original.getConfigurationChangedAt().toString()))
+                .isInstanceOf(IllegalStateException.class);
+        assertThat(desk.overview().recent().getFirst().getOutcome()).isEqualTo("REPLACED");
+        assertThat(monitorService.findById(original.getId()).getStatus()).isEqualTo(MonitorStatus.UNKNOWN);
+        assertThat(monitorService.findRecentChecks(original.getId())).isEmpty();
+        assertThat(desk.overview().services().getFirst().hours()).isEmpty();
+    }
+
+    @Test
+    void failedNotificationsCanRetryWithoutLosingCheckData() {
+        var id = create("dev").getId();
+        recordingAlertService.unavailable = true;
+        stubHttpPingClient.nextResult = PingResult.failure(null, 16, "offline");
+        for (int i = 0; i < 3; i++) monitorService.runCheck(id);
+        var failed = monitorService.findById(id);
+        assertThat(failed.getLastAlertFailureAt()).isNotNull();
+        assertThat(failed.getLastNotifiedStatus()).isNull();
+        recordingAlertService.unavailable = false;
+        monitorService.runCheck(id);
+        assertThat(recordingAlertService.failureCount).isOne();
+        assertThat(monitorService.findById(id).getLastAlertFailureAt()).isNull();
+        assertThat(monitorService.findRecentChecks(id)).hasSize(4);
+        recordingAlertService.unavailable = true;
+        stubHttpPingClient.nextResult = PingResult.success(200, 10);
+        monitorService.runCheck(id);
+        recordingAlertService.unavailable = false;
+        monitorService.runCheck(id);
+        assertThat(recordingAlertService.recoveryCount).isOne();
+    }
+
+    @Test
+    void unsupportedTargetsAreRejectedBeforeSaving() {
+        assertThatThrownBy(() -> create("not-configured")).isInstanceOf(IllegalArgumentException.class);
+        assertThat(monitorRepository.count()).isZero();
+    }
+
     @TestConfiguration
     static class TestConfig {
         @Bean
+        @org.springframework.context.annotation.Primary
         StubHttpPingClient httpPingClient() {
             return new StubHttpPingClient();
         }
 
         @Bean
+        @org.springframework.context.annotation.Primary
         AlertProperties alertProperties() {
             AlertProperties properties = new AlertProperties();
             properties.setEnabled(true);
@@ -128,31 +262,39 @@ class MonitorServiceTest {
         }
 
         @Bean
+        @org.springframework.context.annotation.Primary
         RecordingAlertService monitorAlertService() {
             return new RecordingAlertService();
         }
     }
 
     static class StubHttpPingClient implements HttpPingClient {
+        private Runnable duringCheck;
+        private String throwFor;
         private PingResult nextResult = PingResult.success(200, 42L);
 
         @Override
         public PingResult ping(String url) {
+            if (url.equals(throwFor)) throw new IllegalStateException("Unavailable");
+            if (duringCheck != null) duringCheck.run();
             return nextResult;
         }
     }
 
     static class RecordingAlertService implements MonitorAlertService {
+        private boolean unavailable;
         private int failureCount;
         private int recoveryCount;
 
         @Override
         public void notifyFailure(Monitor monitor) {
+            if (unavailable) throw new IllegalStateException();
             failureCount++;
         }
 
         @Override
         public void notifyRecovery(Monitor monitor) {
+            if (unavailable) throw new IllegalStateException();
             recoveryCount++;
         }
     }

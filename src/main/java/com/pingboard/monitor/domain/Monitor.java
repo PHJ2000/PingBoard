@@ -64,6 +64,11 @@ public class Monitor {
 
     private Instant lastCheckedAt;
 
+    // Null is the original target and keeps existing history visible on upgrade.
+    private Instant targetChangedAt;
+    private Instant configurationChangedAt;
+    private Instant lastAlertFailureAt;
+
     private Instant lastSuccessCheckedAt;
 
     @Column(nullable = false)
@@ -109,17 +114,43 @@ public class Monitor {
         this.consecutiveFailures += 1;
     }
 
+    public boolean dueAt(Instant now) {
+        return active && (lastCheckedAt == null || !lastCheckedAt.plusSeconds(intervalSeconds).isAfter(now));
+    }
+
+    public void markAlertFailure(Instant when) {
+        this.lastAlertFailureAt = when;
+    }
+
     public void pause() {
+        if (!active) return;
+        configurationChangedAt = Instant.now().truncatedTo(java.time.temporal.ChronoUnit.MICROS);
         this.active = false;
         this.pausedAt = Instant.now();
     }
 
     public void resume() {
+        if (active) return;
+        configurationChangedAt = Instant.now().truncatedTo(java.time.temporal.ChronoUnit.MICROS);
         this.active = true;
         this.lastResumedAt = Instant.now();
     }
 
     public void updateDetails(String name, String url, Integer intervalSeconds, String environment, Set<String> tags) {
+        configurationChangedAt = Instant.now().truncatedTo(java.time.temporal.ChronoUnit.MICROS);
+        if (!this.url.equals(url)) {
+            targetChangedAt = configurationChangedAt;
+            status = MonitorStatus.UNKNOWN;
+            lastCheckedAt = null;
+            lastHttpStatus = null;
+            lastLatencyMs = null;
+            lastError = null;
+            lastSuccessCheckedAt = null;
+            lastNotifiedAt = null;
+            lastNotifiedStatus = null;
+            lastAlertFailureAt = null;
+            consecutiveFailures = 0;
+        }
         this.name = name;
         this.url = url;
         this.intervalSeconds = intervalSeconds;
@@ -135,19 +166,20 @@ public class Monitor {
 
     public boolean shouldNotifyRecovery(MonitorStatus previousStatus) {
         return status == MonitorStatus.UP
-                && previousStatus == MonitorStatus.DOWN
                 && lastNotifiedStatus == MonitorStatus.DOWN;
     }
 
     public void markAlertSent(MonitorStatus notifiedStatus, Instant notifiedAt) {
         this.lastNotifiedStatus = notifiedStatus;
         this.lastNotifiedAt = notifiedAt;
+        this.lastAlertFailureAt = null;
     }
 
     @PrePersist
     void onCreate() {
         Instant now = Instant.now();
         this.createdAt = now;
+        this.configurationChangedAt = now.truncatedTo(java.time.temporal.ChronoUnit.MICROS);
         this.updatedAt = now;
     }
 

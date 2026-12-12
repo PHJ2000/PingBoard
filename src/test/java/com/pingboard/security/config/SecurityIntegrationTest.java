@@ -3,6 +3,10 @@ package com.pingboard.security.config;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.httpBasic;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
+import org.springframework.http.MediaType;
 
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -31,7 +35,33 @@ class SecurityIntegrationTest {
 
     @Test
     void monitorApiAcceptsConfiguredOperatorCredentials() throws Exception {
-        mockMvc.perform(get("/api/monitors").with(httpBasic("operator", "pingboard123!")))
+        mockMvc.perform(get("/api/monitors").with(httpBasic("operator", "operator-test-fixture")))
                 .andExpect(status().isOk());
+    }
+
+    @Test
+    void addressCatalogIsPrivateAndActionsRequireCsrf() throws Exception {
+        mockMvc.perform(get("/api/desk")).andExpect(status().isUnauthorized());
+        mockMvc.perform(get("/actuator/prometheus")).andExpect(status().isUnauthorized());
+        mockMvc.perform(get("/api/desk").with(httpBasic("operator", "operator-test-fixture")))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.targets").isArray());
+        mockMvc.perform(post("/api/monitors").with(httpBasic("operator", "operator-test-fixture")))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(post("/api/dev/sentry-test").with(csrf()).with(httpBasic("operator", "operator-test-fixture")))
+                .andExpect(status().isNotFound());
+    }
+
+    @Test
+    void missingIntervalAndUnlistedTargetFailValidation() throws Exception {
+        for (String body : java.util.List.of(
+                """
+                {"name":"검증","url":"https://example.com","environment":"검증"}
+                """,
+                """
+                {"name":"검증","url":"https://example.com/different","intervalSeconds":60,"environment":"검증"}
+                """)) {
+            mockMvc.perform(post("/api/monitors").with(csrf()).with(httpBasic("operator", "operator-test-fixture"))
+                    .contentType(MediaType.APPLICATION_JSON).content(body)).andExpect(status().isBadRequest());
+        }
     }
 }

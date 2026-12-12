@@ -20,17 +20,17 @@ public class MonitorMetricsConfiguration {
                         .description("Total number of configured monitors")
                         .register(registry);
 
-                Gauge.builder("pingboard.monitors.active", monitorRepository, repo -> repo.findAllByActiveTrueOrderByIdAsc().size())
+                Gauge.builder("pingboard.monitors.active", monitorRepository, MonitorRepository::countByActiveTrue)
                         .description("Number of active monitors")
                         .register(registry);
 
                 Gauge.builder("pingboard.monitors.up", monitorRepository, repo ->
-                                repo.findAll().stream().filter(monitor -> monitor.getStatus() == MonitorStatus.UP).count())
+                                repo.countByActiveTrueAndStatus(MonitorStatus.UP))
                         .description("Number of monitors currently UP")
                         .register(registry);
 
                 Gauge.builder("pingboard.monitors.down", monitorRepository, repo ->
-                                repo.findAll().stream().filter(monitor -> monitor.getStatus() == MonitorStatus.DOWN).count())
+                                repo.countByActiveTrueAndStatus(MonitorStatus.DOWN))
                         .description("Number of monitors currently DOWN")
                         .register(registry);
             }

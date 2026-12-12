@@ -63,8 +63,9 @@ public class MonitorController {
     }
 
     @PatchMapping("/{monitorId}")
-    public MonitorResponse update(@PathVariable Long monitorId, @Valid @RequestBody UpdateMonitorRequest request) {
-        return MonitorResponse.from(monitorService.update(monitorId, request));
+    public MonitorResponse update(@PathVariable Long monitorId, @Valid @RequestBody UpdateMonitorRequest request,
+            @org.springframework.web.bind.annotation.RequestHeader(name = "X-Configuration-Revision", required = false) String revision) {
+        return MonitorResponse.from(monitorService.update(monitorId, request, revision));
     }
 
     @PostMapping("/{monitorId}/pause")

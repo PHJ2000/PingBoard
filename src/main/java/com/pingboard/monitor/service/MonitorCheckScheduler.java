@@ -6,6 +6,7 @@ import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
 @Slf4j
+@org.springframework.boot.autoconfigure.condition.ConditionalOnProperty(name = "pingboard.checker.scheduled", matchIfMissing = true)
 @Component
 @RequiredArgsConstructor
 public class MonitorCheckScheduler {

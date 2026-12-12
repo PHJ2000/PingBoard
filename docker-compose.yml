@@ -4,9 +4,14 @@ services:
     environment:
       POSTGRES_DB: pingboard
       POSTGRES_USER: pingboard
-      POSTGRES_PASSWORD: pingboard
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "pingboard"]
+      timeout: 4s
+      interval: 3s
+      retries: 30
     ports:
-      - "5432:5432"
+      - "127.0.0.1:5432:5432"
     volumes:
       - postgres-data:/var/lib/postgresql/data
 
@@ -14,12 +19,13 @@ services:
     build:
       context: .
     depends_on:
-      - postgres
+      postgres:
+        condition: service_healthy
     environment:
       SPRING_PROFILES_ACTIVE: postgres
       SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/pingboard
       SPRING_DATASOURCE_USERNAME: pingboard
-      SPRING_DATASOURCE_PASSWORD: pingboard
+      SPRING_DATASOURCE_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
       SENTRY_DSN: ${SENTRY_DSN:-}
       PINGBOARD_ALERTS_ENABLED: ${PINGBOARD_ALERTS_ENABLED:-false}
       PINGBOARD_ALERTS_PROVIDER: ${PINGBOARD_ALERTS_PROVIDER:-DISCORD}
@@ -27,11 +33,13 @@ services:
       PINGBOARD_ALERTS_FAILURE_THRESHOLD: ${PINGBOARD_ALERTS_FAILURE_THRESHOLD:-3}
       PINGBOARD_APP_BASE_URL: ${PINGBOARD_APP_BASE_URL:-http://localhost:8080}
       PINGBOARD_OPERATOR_USERNAME: ${PINGBOARD_OPERATOR_USERNAME:-operator}
-      PINGBOARD_OPERATOR_PASSWORD: ${PINGBOARD_OPERATOR_PASSWORD:-pingboard123!}
+      PINGBOARD_OPERATOR_PASSWORD: ${PINGBOARD_OPERATOR_PASSWORD:?Set PINGBOARD_OPERATOR_PASSWORD in .env}
+      PINGBOARD_TARGETS: ${PINGBOARD_TARGETS:-http://127.0.0.1:8080/actuator/health}
+      PINGBOARD_METRICS_PUBLIC: "true"
       PINGBOARD_OPERATOR_ROLE: ${PINGBOARD_OPERATOR_ROLE:-OPERATOR}
       PINGBOARD_LOG_FILE: /var/log/pingboard/pingboard.log
     ports:
-      - "8080:8080"
+      - "127.0.0.1:8080:8080"
     volumes:
       - pingboard-logs:/var/log/pingboard
 
@@ -42,7 +50,7 @@ services:
     command:
       - "--config.file=/etc/prometheus/prometheus.yml"
     ports:
-      - "9090:9090"
+      - "127.0.0.1:9090:9090"
     volumes:
       - ./prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
       - ./prometheus/alerts.yml:/etc/prometheus/alerts.yml:ro
@@ -51,7 +59,7 @@ services:
     image: grafana/loki:3.5.3
     command: ["-config.file=/etc/loki/config.yml"]
     ports:
-      - "3100:3100"
+      - "127.0.0.1:3100:3100"
     volumes:
       - ./loki/config.yml:/etc/loki/config.yml:ro
 
@@ -71,12 +79,12 @@ services:
       - loki
     environment:
       GF_SECURITY_ADMIN_USER: ${GRAFANA_ADMIN_USER:-admin}
-      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:-admin}
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:?Set GRAFANA_ADMIN_PASSWORD in .env}
       GF_SERVER_ROOT_URL: ${GRAFANA_ROOT_URL:-http://localhost:3000}
-      GF_AUTH_ANONYMOUS_ENABLED: "true"
+      GF_AUTH_ANONYMOUS_ENABLED: "false"
       GF_AUTH_ANONYMOUS_ORG_ROLE: Viewer
     ports:
-      - "3000:3000"
+      - "127.0.0.1:3000:3000"
     volumes:
       - grafana-data:/var/lib/grafana
       - ./grafana/provisioning:/etc/grafana/provisioning:ro

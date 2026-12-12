@@ -19,7 +19,10 @@ import lombok.NoArgsConstructor;
 
 @Getter
 @Entity
-@Table(name = "check_results")
+@Table(name = "check_results", indexes = {
+        @jakarta.persistence.Index(name = "ix_check_timeline", columnList = "monitor_id,checked_at"),
+        @jakarta.persistence.Index(name = "ix_check_window", columnList = "checked_at")
+})
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
 public class CheckResult {
 
@@ -42,7 +45,7 @@ public class CheckResult {
     @Column(length = 500)
     private String errorMessage;
 
-    @Column(nullable = false, updatable = false)
+    @Column(name = "checked_at", nullable = false, updatable = false)
     private Instant checkedAt;
 
     public CheckResult(Monitor monitor, MonitorStatus status, Integer httpStatus, Long latencyMs, String errorMessage) {
@@ -51,10 +54,11 @@ public class CheckResult {
         this.httpStatus = httpStatus;
         this.latencyMs = latencyMs;
         this.errorMessage = errorMessage;
+        this.checkedAt = monitor.getLastCheckedAt();
     }
 
     @PrePersist
     void onCreate() {
-        this.checkedAt = Instant.now();
+        if (this.checkedAt == null) this.checkedAt = Instant.now();
     }
 }

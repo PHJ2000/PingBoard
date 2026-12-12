@@ -6,7 +6,7 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
 public class OperatorSecurityProperties {
 
     private String username = "operator";
-    private String password = "pingboard123!";
+    private String password;
     private String role = "OPERATOR";
 
     public String getUsername() {

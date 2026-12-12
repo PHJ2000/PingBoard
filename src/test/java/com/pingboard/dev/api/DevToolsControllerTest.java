@@ -10,6 +10,7 @@ import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMock
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.test.web.servlet.MockMvc;
 
+@org.springframework.test.context.ActiveProfiles("dev")
 @SpringBootTest
 @AutoConfigureMockMvc
 class DevToolsControllerTest {
@@ -19,7 +20,7 @@ class DevToolsControllerTest {
 
     @Test
     void sentryTestEndpointReturnsServerErrorForAuthenticatedUser() throws Exception {
-        assertThatThrownBy(() -> mockMvc.perform(post("/api/dev/sentry-test").with(httpBasic("operator", "pingboard123!"))))
+        assertThatThrownBy(() -> mockMvc.perform(post("/api/dev/sentry-test").with(org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf()).with(httpBasic("operator", "operator-test-fixture"))))
                 .hasRootCauseInstanceOf(IllegalStateException.class)
                 .hasMessageContaining("Request processing failed");
     }
