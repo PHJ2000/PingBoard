@@ -589,6 +589,59 @@ async function openService(id) {
   const opened = panelRevision;
 }
 
+// Page independently from the handoff form so an unsaved note stays intact.
+function incidentEvidence(incident) {
+  const section = el("section", "evidence");
+  section.setAttribute("aria-label", "장애 점검 이력");
+  const loadPage = async (after, previous) => {
+    const page = await api("/api/desk/incidents/" + incident.id + "/checks?after=" + after);
+    if (!section.isConnected || !modal.open) return;
+    const start = previous.at(-1)?.end ?? 0;
+    const end = start + page.checks.length;
+    const heading = el("h3", "", page.checks.length
+      ? "점검 " + (start + 1) + "–" + end + "번째" : "점검 기록 없음");
+    heading.tabIndex = -1;
+    const current = page.outcome ? incidentLabels[page.outcome] : "진행 중";
+    const recovery = page.recovery;
+    const info = el("small", "", current +
+      (recovery ? " HTTP " + recovery.httpStatus + " · " + recovery.latencyMs + " ms" : "") +
+      " · 실패 " + page.failures + "회 · 발생 순서");
+    const list = el("div", "checks");
+    list.tabIndex = 0;
+    list.setAttribute("role", "region");
+    list.setAttribute("aria-label", "해당 장애의 점검 응답");
+    for (const check of page.checks) {
+      const at = el("time", "", fmtTime(check.checkedAt) + ":" + clock(check.checkedAt).slice(-2));
+      at.dateTime = check.checkedAt;
+      at.title = check.checkedAt;
+      list.append(el("div", "check",
+        at,
+        el("span", "badge " + check.status, check.status === "UP" ? "복구" : "실패"),
+        el("span", "", check.httpStatus ? "HTTP " + check.httpStatus : check.errorMessage || "연결 실패"),
+        el("b", "", check.latencyMs == null ? "—" : check.latencyMs + " ms"),
+      ));
+    }
+    const actions = el("div", "actions");
+    if (previous.length)
+      actions.append(btn("이전 기록", () => loadPage(previous.at(-1).after, previous.slice(0, -1))));
+    if (page.nextAfter != null)
+      actions.append(btn("다음 기록", () => loadPage(page.nextAfter, [...previous, { after, end }])));
+    actions.append(btn("이력 갱신", () => loadPage(after, previous)));
+    section.replaceChildren(heading, info, list, actions);
+    if (page.outcome !== incident.outcome || page.failures !== incident.failures) {
+      section.append(el("p", "hint", "장애 상태가 바뀌었습니다. 메모를 저장한 뒤 목록을 새로고침하세요."));
+    }
+    requestAnimationFrame(() => {
+      if (heading.isConnected && modal.open) {
+        heading.focus({ preventScroll: true });
+        section.scrollIntoView({ block: "nearest" });
+      }
+    });
+  };
+  section.append(btn("점검 이력 보기", () => loadPage(0, [])));
+  return section;
+}
+
 function openIncident(i) {
   const meta = el(
     "dl",
@@ -634,6 +687,7 @@ function openIncident(i) {
     el("div", "inline", badge(issueState(i)), el("span", "", i.environment), link),
     meta,
     ack,
+    incidentEvidence(i),
     el("label", "", "인수인계 메모", note),
     el(
       "small",

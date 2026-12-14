@@ -85,7 +85,7 @@ public class MonitorService {
             throw new IllegalStateException("다른 창에서 설정을 변경했습니다. 새로고침 후 다시 시도하세요.");
         }
         if (!monitor.getUrl().equals(request.url())) {
-            incidents.findFirstByMonitorIdAndClosedAtIsNull(id)
+            incidents.lockOpenByMonitorId(id)
                     .ifPresent(i -> i.close("REPLACED", Instant.now()));
         }
         monitor.updateDetails(request.name().strip(), request.url(), request.intervalSeconds(),

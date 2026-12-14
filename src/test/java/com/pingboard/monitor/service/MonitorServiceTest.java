@@ -113,6 +113,29 @@ class MonitorServiceTest {
     }
 
     @Test
+    void failedRecoveryCannotSuppressTheNextIncidentAlert() {
+        var id = create("dev").getId();
+        stubHttpPingClient.nextResult = PingResult.failure(502, 5, "bad gateway");
+        for (int i = 0; i < 3; i++) monitorService.runCheck(id);
+        recordingAlertService.unavailable = true;
+        stubHttpPingClient.nextResult = PingResult.success(204, 9);
+        monitorService.runCheck(id);
+        assertThat(recordingAlertService.recoveryCount).isZero();
+
+        recordingAlertService.unavailable = false;
+        stubHttpPingClient.nextResult = PingResult.failure(503, 7, "unavailable");
+        for (int i = 0; i < 2; i++) monitorService.runCheck(id);
+        assertThat(recordingAlertService.failureCount).isOne();
+        for (int i = 0; i < 3; i++) monitorService.runCheck(id);
+        assertThat(recordingAlertService.failureCount).isEqualTo(2);
+        stubHttpPingClient.nextResult = PingResult.success(200, 3);
+        monitorService.runCheck(id);
+        monitorService.runCheck(id);
+        assertThat(recordingAlertService.recoveryCount).isOne();
+        assertThat(desk.overview().recent()).hasSize(2);
+    }
+
+    @Test
     void filtersMonitorsByEnvironment() {
         monitorService.create(new CreateMonitorRequest("Prod API", "https://example.com/prod", 60, "prod", List.of("api")));
         monitorService.create(new CreateMonitorRequest("Dev API", "https://example.com/dev", 60, "dev", List.of("api")));
@@ -213,6 +236,12 @@ class MonitorServiceTest {
         assertThat(monitorService.findById(original.getId()).getStatus()).isEqualTo(MonitorStatus.UNKNOWN);
         assertThat(monitorService.findRecentChecks(original.getId())).isEmpty();
         assertThat(desk.overview().services().getFirst().hours()).isEmpty();
+        monitorService.runCheck(original.getId());
+        var old = desk.evidence(desk.overview().recent().getFirst().getId(), 0);
+        assertThat(old.recovery()).isNull();
+        assertThat(old.outcome()).isEqualTo("REPLACED");
+        assertThat(old.checks()).hasSize(1);
+        assertThat(old.checks().getFirst().status()).isEqualTo("DOWN");
     }
 
     @Test
@@ -235,6 +264,45 @@ class MonitorServiceTest {
         recordingAlertService.unavailable = false;
         monitorService.runCheck(id);
         assertThat(recordingAlertService.recoveryCount).isOne();
+    }
+
+    @Test
+    void incidentEvidenceIsScopedAndResumesAcrossPauseAndRecovery() {
+        Long id = create("prod").getId();
+        Long other = create("dev").getId();
+        monitorService.runCheck(id);
+        stubHttpPingClient.nextResult = PingResult.failure(502, 9, "gateway");
+        monitorService.runCheck(id);
+        monitorService.runCheck(other);
+        stubHttpPingClient.nextResult = PingResult.failure(null, 23, "timeout");
+        for (int i = 0; i < 25; i++) monitorService.runCheck(id);
+        monitorService.pause(id);
+        var incident = incidentRepository.findFirstByMonitorIdAndClosedAtIsNull(id).orElseThrow();
+        var first = desk.evidence(incident.getId(), 0);
+        assertThat(first.checks()).hasSize(25);
+        assertThat(first.failures()).isEqualTo(26);
+        assertThat(first.checks().getFirst().httpStatus()).isEqualTo(502);
+        assertThat(first.checks().getLast().errorMessage()).isEqualTo("timeout");
+        assertThat(first.nextAfter()).isEqualTo(first.checks().getLast().id());
+        assertThat(first.outcome()).isNull();
+        assertThat(first.recovery()).isNull();
+
+        stubHttpPingClient.nextResult = PingResult.success(204, 13);
+        monitorService.resume(id);
+        monitorService.runCheck(id);
+        stubHttpPingClient.nextResult = PingResult.failure(503, 55, "different incident");
+        monitorService.runCheck(id);
+        var last = desk.evidence(incident.getId(), first.nextAfter());
+        assertThat(last.recovery()).isEqualTo(last.checks().getLast());
+        assertThat(desk.evidence(incident.getId(), 0).recovery()).isEqualTo(last.recovery());
+        assertThat(last.outcome()).isEqualTo("RECOVERED");
+        assertThat(last.checks()).hasSize(2);
+        assertThat(last.checks().getFirst().errorMessage()).isEqualTo("timeout");
+        assertThat(last.checks().getLast().httpStatus()).isEqualTo(204);
+        assertThat(last.nextAfter()).isNull();
+        assertThat(desk.evidence(incident.getId(), last.checks().getLast().id()).checks()).isEmpty();
+        assertThatThrownBy(() -> desk.evidence(incident.getId(), -1)).isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> desk.evidence(-1L, 0)).isInstanceOf(IllegalArgumentException.class);
     }
 
     @Test

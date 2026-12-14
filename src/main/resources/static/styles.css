@@ -1046,3 +1046,35 @@ dd {
     gap: 5px;
   }
 }
+
+.evidence {
+  min-width: 0;
+  border-block: 1px solid var(--line);
+  padding: 14px 0;
+}
+.evidence .checks {
+  margin: 10px 0;
+  overscroll-behavior: contain;
+}
+.evidence .check {
+  grid-template-columns: minmax(0, 1.5fr) auto minmax(0, 1fr) minmax(0, 0.8fr);
+}
+.evidence .check .badge {
+  justify-self: start;
+}
+@media (max-width: 500px) {
+  .evidence .check {
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    gap: 3px 8px;
+    padding: 6px 0;
+  }
+  .evidence time {
+    grid-column: 1 / -1;
+    color: var(--muted);
+  }
+  .evidence .check b {
+    grid-column: 3;
+    grid-row: 2;
+    text-align: right;
+  }
+}

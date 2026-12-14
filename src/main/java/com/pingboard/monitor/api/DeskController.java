@@ -21,6 +21,11 @@ public class DeskController {
         return desk.overview();
     }
 
+    @GetMapping("/incidents/{id}/checks")
+    public DeskService.Evidence evidence(@PathVariable Long id, @RequestParam(defaultValue = "0") long after) {
+        return desk.evidence(id, after);
+    }
+
     @PostMapping("/incidents/{id}/acknowledge")
     public Incident acknowledge(@PathVariable Long id, Principal operator) {
         return desk.acknowledge(id, operator.getName());

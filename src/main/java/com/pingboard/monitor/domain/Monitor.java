@@ -101,6 +101,13 @@ public class Monitor {
     }
 
     public void applyCheckResult(MonitorStatus status, Integer httpStatus, Long latencyMs, String error, Instant checkedAt) {
+        // The previous incident has ended even if its recovery message failed.
+        // A new run of failures must cross the threshold independently.
+        if (this.status == MonitorStatus.UP && status == MonitorStatus.DOWN
+                && lastNotifiedStatus == MonitorStatus.DOWN) {
+            lastNotifiedStatus = null;
+            lastNotifiedAt = null;
+        }
         this.status = status;
         this.lastHttpStatus = httpStatus;
         this.lastLatencyMs = latencyMs;

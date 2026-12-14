@@ -59,12 +59,12 @@ public class CheckRunner {
                 || !Objects.equals(snapshot.getLastCheckedAt(), monitor.getLastCheckedAt())) {
             throw new IllegalStateException("점검 중 서비스 설정이나 상태가 변경됐습니다. 새로고침하세요.");
         }
-        Instant at = Instant.now();
+        Instant at = Instant.now().truncatedTo(java.time.temporal.ChronoUnit.MICROS);
         MonitorStatus previous = monitor.getStatus();
         monitor.applyCheckResult(ping.status(), ping.httpStatus(), ping.latencyMs(), ping.errorMessage(), at);
         CheckResult check = checks.save(new CheckResult(monitor, ping.status(), ping.httpStatus(),
                 ping.latencyMs(), ping.errorMessage()));
-        var open = incidents.findFirstByMonitorIdAndClosedAtIsNull(monitor.getId());
+        var open = incidents.lockOpenByMonitorId(monitor.getId());
         if (monitor.getStatus() == MonitorStatus.DOWN) {
             Incident incident = open.orElseGet(() -> new Incident(monitor));
             incident.observe(monitor);
@@ -94,7 +94,9 @@ public class CheckRunner {
         boolean delivered = sent;
         transaction.executeWithoutResult(status -> {
             Monitor current = locked(monitor.getId());
-            if (!Objects.equals(monitor.getUrl(), current.getUrl()) || current.getStatus() != notification) return;
+            if (!Objects.equals(monitor.getUrl(), current.getUrl())
+                    || !Objects.equals(monitor.getLastCheckedAt(), current.getLastCheckedAt())
+                    || current.getStatus() != notification) return;
             if (delivered) current.markAlertSent(notification, Instant.now());
             else current.markAlertFailure(Instant.now());
         });
