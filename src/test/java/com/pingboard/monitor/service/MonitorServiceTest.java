@@ -57,6 +57,7 @@ class MonitorServiceTest {
         recordingAlertService.failureCount = 0;
         recordingAlertService.recoveryCount = 0;
         recordingAlertService.unavailable = false;
+        recordingAlertService.duringFailure = null;
         stubHttpPingClient.throwFor = null;
         stubHttpPingClient.duringCheck = null;
         stubHttpPingClient.nextResult = PingResult.success(200, 42L);
@@ -311,6 +312,28 @@ class MonitorServiceTest {
         assertThat(monitorRepository.count()).isZero();
     }
 
+    @Test
+    void replacingTargetDuringDeliveryDoesNotMarkTheNewServiceAsNotified() {
+        Long id = create("old").getId();
+        stubHttpPingClient.nextResult = PingResult.failure(503, 5, "unavailable");
+        monitorService.runCheck(id);
+        monitorService.runCheck(id);
+        recordingAlertService.duringFailure = () -> {
+            assertThat(org.springframework.transaction.support.TransactionSynchronizationManager
+                    .isActualTransactionActive()).isFalse();
+            assertThat(monitorService.findRecentChecks(id)).hasSize(3);
+            monitorService.update(id, new UpdateMonitorRequest("새 대상", "https://example.com/new",
+                    60, "prod", List.of("ops")));
+        };
+        monitorService.runCheck(id);
+        assertThat(recordingAlertService.failureCount).isOne();
+        Monitor replacement = monitorService.findById(id);
+        assertThat(replacement.getStatus()).isEqualTo(MonitorStatus.UNKNOWN);
+        assertThat(replacement.getLastNotifiedStatus()).isNull();
+        assertThat(replacement.getLastNotifiedAt()).isNull();
+        assertThat(replacement.getLastAlertFailureAt()).isNull();
+    }
+
     @TestConfiguration
     static class TestConfig {
         @Bean
@@ -351,11 +374,13 @@ class MonitorServiceTest {
 
     static class RecordingAlertService implements MonitorAlertService {
         private boolean unavailable;
+        private Runnable duringFailure;
         private int failureCount;
         private int recoveryCount;
 
         @Override
         public void notifyFailure(Monitor monitor) {
+            if (duringFailure != null) duringFailure.run();
             if (unavailable) throw new IllegalStateException();
             failureCount++;
         }

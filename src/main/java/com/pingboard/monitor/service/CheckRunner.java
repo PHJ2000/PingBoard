@@ -1,7 +1,5 @@
 package com.pingboard.monitor.service;
 
-import com.pingboard.alert.config.AlertProperties;
-import com.pingboard.alert.service.MonitorAlertService;
 import com.pingboard.monitor.domain.*;
 import com.pingboard.monitor.repository.*;
 import java.time.Instant;
@@ -9,11 +7,9 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import lombok.RequiredArgsConstructor;
-import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.support.TransactionTemplate;
 
-@Slf4j
 @Service
 @RequiredArgsConstructor
 public class CheckRunner {
@@ -22,8 +18,7 @@ public class CheckRunner {
     private final IncidentRepository incidents;
     private final HttpPingClient http;
     private final TargetCatalog targets;
-    private final AlertProperties alerts;
-    private final MonitorAlertService sender;
+    private final CheckAlerts alerts;
     private final TransactionTemplate transaction;
     private final Set<Long> running = ConcurrentHashMap.newKeySet();
 
@@ -45,7 +40,7 @@ public class CheckRunner {
             Saved saved = transaction.execute(status -> record(snapshot, result));
             if (saved == null) throw new IllegalStateException("점검 내용이 저장되지 않았습니다.");
             if (saved.notification() != null) {
-                deliver(saved.monitor(), saved.notification());
+                alerts.deliver(saved.monitor(), saved.notification());
             }
             return saved.check();
         } finally {
@@ -72,34 +67,7 @@ public class CheckRunner {
         } else {
             open.ifPresent(incident -> incident.close("RECOVERED", at));
         }
-        MonitorStatus notify = null;
-        if (alerts.isEnabled()) {
-            if (monitor.shouldNotifyFailure(alerts.getFailureThreshold())) notify = MonitorStatus.DOWN;
-            else if (monitor.shouldNotifyRecovery(previous)) notify = MonitorStatus.UP;
-        }
-        return new Saved(check, monitor, notify);
-    }
-
-    private void deliver(Monitor monitor, MonitorStatus notification) {
-        boolean sent;
-        try {
-            if (notification == MonitorStatus.DOWN) sender.notifyFailure(monitor);
-            else sender.notifyRecovery(monitor);
-            sent = true;
-        } catch (RuntimeException ex) {
-            // Never log a webhook URL or credentials, and retry on the next eligible check.
-            log.warn("Alert delivery failed for monitor {}", monitor.getId());
-            sent = false;
-        }
-        boolean delivered = sent;
-        transaction.executeWithoutResult(status -> {
-            Monitor current = locked(monitor.getId());
-            if (!Objects.equals(monitor.getUrl(), current.getUrl())
-                    || !Objects.equals(monitor.getLastCheckedAt(), current.getLastCheckedAt())
-                    || current.getStatus() != notification) return;
-            if (delivered) current.markAlertSent(notification, Instant.now());
-            else current.markAlertFailure(Instant.now());
-        });
+        return new Saved(check, monitor, alerts.notificationFor(monitor, previous));
     }
 
     private Monitor locked(Long id) {

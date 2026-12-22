@@ -62,3 +62,8 @@ bash start.sh
 소스 저장소의 Docker Compose는 로컬에서 PostgreSQL과 Prometheus, Grafana, Loki 및 Promtail을 함께 확인할 때 사용합니다. `.env.example`을 `.env`로 복사하고 세 비밀번호를 서로 다른 값으로 지정한 뒤 `docker compose up -d --build`를 실행합니다. 기존 PostgreSQL 볼륨은 생성 당시 설정한 실제 비밀번호가 필요합니다. Compose의 메트릭은 로컬 Prometheus 수집을 위해 인증 없이 노출되며 호스트 포트는 루프백에만 연결됩니다. 이 구성을 공용 인터넷에 직접 노출하지 마세요. 종료 시 `docker compose down`을 사용합니다.
 
 외부 웹훅, Sentry, Render와 전체 관측 스택은 운영자 환경에서 별도 검증이 필요합니다. 실제 배포 전에 기본 브랜치의 배포 워크플로와 환경변수, 접근 권한을 확인하세요.
+
+## 변경 후 검증
+
+- `./gradlew test portableZip`으로 서버 테스트와 실행 ZIP을 만듭니다. `CheckRunner`는 점검 결과와 장애 상태를 저장한 뒤 `CheckAlerts`에 전송을 맡깁니다. 전송 중 대상이 바뀌면 이전 대상의 전송 결과를 새 대상에 기록하지 않습니다.
+- Node.js 22.12 이상에서 `node --test src/test/js/*.test.mjs`를 실행하면 추가 설치 없이 화면 상태 계산과 CSV 형식을 확인할 수 있습니다. `desk-data.js`는 새 응답이 올 때 상태와 표시 순서를 한 번 계산합니다. `desk-api.js`는 로그인 세션과 요청, `desk-time.js`는 시각 표시를 담당합니다.

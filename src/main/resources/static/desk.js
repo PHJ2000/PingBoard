@@ -1,47 +1,20 @@
+import { indexDesk, filterRows, issueState, totals, rate, incidentCsv, labels, incidentLabels } from "./desk-data.js";
+import { api, sessionToken } from "./desk-api.js";
+import { clock, fmtTime, span } from "./desk-time.js";
+
 const $ = (s) => document.querySelector(s);
-const labels = {
-  UP: "정상",
-  DOWN: "장애",
-  UNKNOWN: "대기",
-  PAUSED: "일시정지",
-  BLOCKED: "설정 필요",
-  LATE: "점검 지연",
-};
-const incidentLabels = { OPEN: "미확인", ACK: "확인 중", RECOVERED: "복구", REPLACED: "대상 변경" };
 const modal = $("#modal");
 const size = 20;
 let panelRevision = 0;
 let page = 1,
   desk,
-  csrf,
+  board,
   latest = 0,
   issues = false,
   selection = "",
   query = "",
   env = "",
   busy = 0;
-const dateFormatter = new Intl.DateTimeFormat("ko-KR", {
-  month: "short",
-  day: "numeric",
-  hour: "2-digit",
-  minute: "2-digit",
-  hourCycle: "h23",
-});
-const clockFormatter = new Intl.DateTimeFormat("ko-KR", {
-  hour: "2-digit",
-  minute: "2-digit",
-  second: "2-digit",
-  hourCycle: "h23",
-});
-const fmtTime = (t) => (t ? dateFormatter.format(new Date(t)) : "기록 없음");
-const clock = (t) => (t ? clockFormatter.format(new Date(t)) : "미점검");
-function span(start, end = desk.now) {
-  const s = Math.max(0, Math.floor((Date.parse(end) - Date.parse(start)) / 1000));
-  if (s < 60) return s + "초";
-  if (s < 3600) return Math.floor(s / 60) + "분";
-  if (s < 86400) return Math.floor(s / 3600) + "시간 " + Math.floor((s % 3600) / 60) + "분";
-  return Math.floor(s / 86400) + "일 " + Math.floor((s % 86400) / 3600) + "시간";
-}
 function el(tag, className, ...children) {
   const a = document.createElement(tag);
   if (className) a.className = className;
@@ -84,39 +57,6 @@ async function run(control, fn) {
     }
   }
 }
-async function api(path, method = "GET", body, extra = {}) {
-  const headers = { Accept: "application/json", ...extra };
-  if (method !== "GET") {
-    if (!csrf) throw Error("연결을 다시 확인하세요.");
-    headers[csrf.header] = csrf.token;
-  }
-  if (body !== undefined) headers["Content-Type"] = "application/json";
-  let res;
-  try {
-    res = await fetch(path, {
-      method,
-      headers,
-      body: body === undefined ? undefined : JSON.stringify(body),
-      cache: "no-store",
-      signal: AbortSignal.timeout(22000),
-    });
-  } catch {
-    throw Error("서버 응답을 받지 못했습니다. 새로고침해 처리 결과를 확인하세요.");
-  }
-  if ([401, 403].includes(res.status) || res.redirected) {
-    location.replace("/login.html?expired");
-    throw Error("세션이 만료되었습니다.");
-  }
-  const value = await res.json().catch(() => null);
-  if (!res.ok || !value) {
-    if (value && ["INVALID_INPUT", "CONFLICT"].includes(value.code)) throw Error(value.message);
-    if (res.status === 400) throw Error("입력한 내용과 길이를 확인하세요.");
-    if (res.status === 404) throw Error("찾을 수 없는 기록입니다. 화면을 새로고침하세요.");
-    throw Error("요청을 완료하지 못했습니다. 새로고침 후 다시 시도하세요.");
-  }
-  return value;
-}
-
 function show(title, ...content) {
   panelRevision++;
   $("#content").inert = false;
@@ -136,32 +76,12 @@ modal.addEventListener("close", () => {
   }
 });
 
-function stateOf(m) {
-  if (!m.active) return "PAUSED";
-  if (!desk.targets.includes(m.url)) return "BLOCKED";
-  if (m.status === "DOWN") return "DOWN";
-  if (!m.lastCheckedAt) return "UNKNOWN";
-  if (Date.parse(desk.now) - Date.parse(m.lastCheckedAt) > (m.intervalSeconds * 2 + 15) * 1000)
-    return "LATE";
-  return m.status;
-}
-const issueState = (i) => i.outcome || (i.acknowledgedAt ? "ACK" : "OPEN");
 const badge = (state) =>
   el(
     "span",
     "badge " + state,
     (issues ? incidentLabels[state] : null) || labels[state] || incidentLabels[state],
   );
-function totals(hours) {
-  return hours.reduce((out, h) => ({ n: out.n + h.total, ok: out.ok + h.successes }), { n: 0, ok: 0 });
-}
-function rate({ n, ok }) {
-  if (!n) return "—";
-  // Never round away a rare failure.
-  const percent = (ok * 100) / n;
-  if (n !== ok && percent >= 99.995) return "<100%";
-  return (ok === n ? "100" : percent.toFixed(2)) + "%";
-}
 function history(hours) {
   const track = el("span", "track");
   const map = new Map(hours.map((h) => [h.hour, h]));
@@ -210,13 +130,13 @@ function serviceRow({ monitor: m, hours }) {
   );
   row.append(
     name,
-    badge(stateOf(m)),
+    badge(board.stateOf(m)),
     el("span", "chart", history(hours), el("b", "", rate(h))),
     last,
     el(
       "span",
       "checked",
-      m.lastCheckedAt ? span(m.lastCheckedAt) + " 전" : "미점검",
+      m.lastCheckedAt ? span(m.lastCheckedAt, desk.now) + " 전" : "미점검",
       m.lastAlertFailureAt ? el("small", "warn", "알림 실패") : null,
     ),
     el("span", "chev", "›"),
@@ -255,7 +175,7 @@ function renderHeader(services, incidents) {
   const sum = $("#summary");
   sum.hidden = false;
   const live = services.filter((s) => s.monitor.active);
-  const states = services.map((s) => stateOf(s.monitor));
+  const states = services.map((s) => board.stateOf(s.monitor));
   const count = (state) => states.filter((v) => v === state).length;
   const open = incidents.filter((i) => !i.closedAt);
   const unseen = open.filter((i) => !i.acknowledgedAt);
@@ -316,20 +236,15 @@ function renderHeader(services, incidents) {
 let filtered = [];
 function render() {
   if (!desk) return;
-  const all = [...desk.open, ...desk.recent];
-  const environments = [
-    ...new Set([...desk.services.map((s) => s.monitor.environment), ...all.map((i) => i.environment)]),
-  ].sort();
+  const { environments } = board;
   env = options(
     $("#environment"),
     Object.fromEntries(environments.map((v) => [v, v])),
     "모든 환경",
     env,
   );
-  const inEnv = (m) => !env || m.environment === env;
-  const services = desk.services.filter((s) => inEnv(s.monitor));
-  const incidents = all.filter(inEnv);
-  renderHeader(services, incidents);
+  const scope = board.inEnvironment(env);
+  renderHeader(scope.services, scope.incidents);
   $("#export").hidden = !issues;
   $("#create").hidden = issues;
   $("#create").disabled = !desk.targets.length;
@@ -347,29 +262,8 @@ function render() {
       : ["서비스명", "현재 상태", "24시간 점검 이력", "최근 응답", "마지막 점검", ""]
     ).map((t) => el("span", "", t)),
   );
-  const needle = query.trim().toLocaleLowerCase("ko");
   selection = options($("#state"), issues ? incidentLabels : labels, "모든 상태", selection);
-  const priority = ["DOWN", "BLOCKED", "LATE", "UNKNOWN", "UP", "PAUSED"];
-  filtered = issues
-    ? incidents.filter(
-        (i) =>
-          (!selection || selection === issueState(i)) &&
-          [i.monitorName, i.environment, i.reason, i.note, "#" + i.id]
-            .join(" ")
-            .toLowerCase()
-            .includes(needle),
-      )
-    : services
-        .filter(
-          ({ monitor: m }) =>
-            (!selection || stateOf(m) === selection) &&
-            [m.name, m.environment, ...m.tags].join(" ").toLowerCase().includes(needle),
-        )
-        .sort(
-          (a, b) =>
-            priority.indexOf(stateOf(a.monitor)) - priority.indexOf(stateOf(b.monitor)) ||
-            a.monitor.id - b.monitor.id,
-        );
+  filtered = filterRows(scope, { issues, selection, query });
   $("#list-title").replaceChildren(
     issues ? "장애 목록" : "서비스 목록",
     el("span", "total", String(filtered.length)),
@@ -569,7 +463,7 @@ async function openService(id) {
   const head = el(
     "div",
     "inline",
-    badge(stateOf(m)),
+    badge(board.stateOf(m)),
     el("span", "", rate(totals(record.hours)) + " · 24시간 점검 성공률"),
   );
   const open = desk.open.find((i) => i.monitorId === m.id);
@@ -698,38 +592,7 @@ function openIncident(i) {
   );
 }
 function exportCsv() {
-  const quote = (cell) => {
-    const text = String(cell ?? "");
-    const safe = /^[\s\u0000-\u001f]*[=+@-]/.test(text) ? "'" + text : text;
-    return '"' + safe.replaceAll('"', '""') + '"';
-  };
-  const rows = [
-    [
-      "번호",
-      "서비스",
-      "환경",
-      "상태",
-      "발생 시각(UTC)",
-      "종료 시각(UTC)",
-      "실패 수",
-      "최근 오류",
-      "담당 확인",
-      "메모",
-    ],
-    ...filtered.map((i) => [
-      i.id,
-      i.monitorName,
-      i.environment,
-      incidentLabels[issueState(i)],
-      i.openedAt,
-      i.closedAt,
-      i.failures,
-      i.reason,
-      i.acknowledgedBy,
-      i.note,
-    ]),
-  ];
-  const csv = rows.map((row) => row.map(quote).join(",")).join("\r\n");
+  const csv = incidentCsv(filtered);
   const link = el("a", "");
   link.href = URL.createObjectURL(new Blob(["\ufeff", csv], { type: "text/csv;charset=UTF-8" }));
   link.download = "pingboard-" + desk.now.slice(0, 10) + ".csv";
@@ -739,8 +602,8 @@ function exportCsv() {
 async function load() {
   const sequence = ++latest;
   try {
-    if (!csrf) {
-      csrf = await api("/auth/csrf");
+    const csrf = await sessionToken();
+    if ($("#logout").disabled) {
       $("#logout-token").value = csrf.token;
       $("#logout-token").name = csrf.name;
       $("#logout").disabled = false;
@@ -748,6 +611,7 @@ async function load() {
     const data = await api("/api/desk");
     if (sequence !== latest) return;
     desk = data;
+    board = indexDesk(desk);
     $("#sync").textContent = clock(desk.now) + " 갱신";
     $("#sync").classList.remove("lost");
     message("", false, false);
