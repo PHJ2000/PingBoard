@@ -1123,7 +1123,7 @@ dd {
 }
 #archive-form {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr)) 1.7fr auto;
+  grid-template-columns: repeat(4, minmax(0, 1fr)) minmax(0, 1.45fr) auto;
   gap: 12px;
   align-items: end;
   padding: 0 20px 15px;
@@ -1155,6 +1155,34 @@ dd {
 #archive-status.error {
   color: #a32421;
 }
+#archive-summary {
+  padding: 0 20px 16px;
+}
+#archive-summary dl {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(135px, 1fr));
+  gap: 8px;
+  margin: 0;
+}
+#archive-summary dl > div {
+  border-radius: 10px;
+  padding: 12px;
+  background: var(--quiet);
+}
+#archive-summary dt,
+#archive-summary p {
+  font-size: 0.88rem;
+  color: var(--muted);
+}
+#archive-summary p {
+  margin: 10px 0 0;
+}
+#archive-summary dd {
+  font-variant-numeric: tabular-nums;
+  margin: 3px 0 0;
+  font-weight: 700;
+  font-size: 1.14rem;
+}
 #archive-results:focus-visible {
   outline-offset: -3px;
 }
@@ -1164,9 +1192,6 @@ dd {
 @media (max-width: 960px) {
   #archive-form {
     grid-template-columns: repeat(3, minmax(0, 1fr));
-  }
-  #archive-form label:last-of-type {
-    grid-column: span 2;
   }
 }
 @media (max-width: 660px) {

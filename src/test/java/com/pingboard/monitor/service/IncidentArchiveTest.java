@@ -42,7 +42,36 @@ class IncidentArchiveTest {
     }
 
     private Filter filter(String query, String outcome, Long before) {
-        return new Filter(day, day, "America/New_York", query, outcome, before);
+        return new Filter(day, day, "America/New_York", query, outcome, before, null);
+    }
+
+    @Test
+    void summaryCountsAllPagesAndTimesOnlyRecoveredIncidents() {
+        for (int i = 0; i < 26; i++) close(midnight.plusSeconds(i), "RECOVERED", null);
+        close(midnight.plusSeconds(30), "REPLACED", "교체");
+        close(midnight.plusSeconds(31), null, null);
+        var page = archive.search(filter("", "", null), false);
+        assertThat(page.incidents()).hasSize(25);
+        assertThat(page.summary()).isEqualTo(new IncidentArchive.Summary(27, 26, 1, 26, 40.0));
+        assertThat(archive.search(filter("", "", page.nextBefore()), false).summary()).isEqualTo(page.summary());
+        assertThat(archive.search(filter("교체", "", null), false).summary())
+                .isEqualTo(new IncidentArchive.Summary(1, 0, 1, 0, null));
+    }
+
+    @Test
+    void missingNotesIncludeBlankAndNullInSearchAndExport() {
+        var missing = close(midnight, "RECOVERED", null);
+        var blank = close(midnight, "RECOVERED", "  ");
+        close(midnight, "RECOVERED", "처리함");
+        close(midnight, "REPLACED", null);
+        var request = new Filter(day, day, "America/New_York", "주문", "RECOVERED", null, true);
+        for (boolean export : new boolean[]{false, true}) {
+            var result = archive.search(request, export);
+            assertThat(result.incidents()).extracting(Incident::getId).containsExactly(blank, missing);
+            assertThat(result.summary()).isEqualTo(new IncidentArchive.Summary(2, 2, 0, 2, 40.0));
+        }
+        assertThat(archive.search(filter("no match", "", null), false).summary())
+                .isEqualTo(new IncidentArchive.Summary(0, 0, 0, 0, null));
     }
 
     @Test
@@ -88,14 +117,14 @@ class IncidentArchiveTest {
         var active = close(midnight, null, null);
         for (var filter : new Filter[]{
                 filter("", "", past), filter("", "", active),
-                new Filter(day, day.plusDays(93), "UTC", "", "", null),
-                new Filter(day, day.minusDays(1), "UTC", "", "", null),
-                new Filter(day, day, "invalid", "", "", null)}) {
+                new Filter(day, day.plusDays(93), "UTC", "", "", null, null),
+                new Filter(day, day.minusDays(1), "UTC", "", "", null, null),
+                new Filter(day, day, "invalid", "", "", null, null)}) {
             assertThatIllegalArgumentException().isThrownBy(() -> archive.search(filter, false));
         }
         var row = close(midnight, "RECOVERED", null);
         assertThatIllegalArgumentException().isThrownBy(() -> archive.search(filter("", "", row), true));
-        assertThat(archive.search(new Filter(day, day.plusDays(92), "UTC", "", "", null), false)
+        assertThat(archive.search(new Filter(day, day.plusDays(92), "UTC", "", "", null, null), false)
                 .incidents()).hasSize(2);
     }
 }

@@ -22,19 +22,45 @@ public interface IncidentRepository extends JpaRepository<Incident, Long> {
 
     List<Incident> findAllByClosedAtIsNullOrderByOpenedAtDesc();
     List<Incident> findTop100ByClosedAtGreaterThanEqualOrderByClosedAtDesc(Instant since);
-    // A second key keeps simultaneous closures in the same order across pages.
-    @Query("""
-        select i from Incident i where i.closedAt >= :start and i.closedAt < :until
-            and (i.closedAt < :boundary or (i.closedAt = :boundary and i.id < :cursor))
+    // Statistics, pages and export cover the same dates and literal search.
+    String ARCHIVE_SCOPE = """
+         from Incident i where i.closedAt >= :start and i.closedAt < :until
+            and (:missing = false or i.note is null or trim(i.note) = '')
             and (:outcome = '' or i.outcome = :outcome)
             and (:needle = '' or locate(:needle, lower(i.monitorName)) > 0
                 or locate(:needle, lower(i.environment)) > 0
                 or locate(:needle, lower(i.reason)) > 0 or locate(:needle, lower(i.note)) > 0)
+        """;
+
+    interface ArchiveSummary {
+        long getTotal();
+        long getRecovered();
+        long getReplaced();
+        long getMissingNotes();
+        Double getRecoverySeconds();
+    }
+
+    @Query("""
+        select count(i) as total,
+          count(case when i.outcome='RECOVERED' then 1 end) as recovered,
+          count(case when i.outcome='REPLACED' then 1 end) as replaced,
+          count(case when i.note is null or trim(i.note)='' then 1 end) as missingNotes,
+          avg(case when i.outcome='RECOVERED' and i.closedAt >= i.openedAt
+            then extract(epoch from i.closedAt) - extract(epoch from i.openedAt) end) as recoverySeconds
+        """ + ARCHIVE_SCOPE)
+    ArchiveSummary summarize(@Param("start") Instant start, @Param("until") Instant until,
+                             @Param("outcome") String outcome, @Param("needle") String needle,
+                             @Param("missing") boolean missing);
+
+    // A second key keeps simultaneous closures in the same order across pages.
+    @Query("select i " + ARCHIVE_SCOPE + """
+            and (i.closedAt < :boundary or (i.closedAt = :boundary and i.id < :cursor))
         order by i.closedAt desc, i.id desc
         """)
     List<Incident> archive(@Param("start") Instant start, @Param("until") Instant until,
                            @Param("boundary") Instant boundary, @Param("cursor") long cursor,
-                           @Param("outcome") String outcome, @Param("needle") String needle, Pageable limit);
+                           @Param("outcome") String outcome, @Param("needle") String needle,
+                           @Param("missing") boolean missing, Pageable limit);
 
     List<Incident> findTop20ByMonitorIdOrderByOpenedAtDesc(Long monitorId);
 

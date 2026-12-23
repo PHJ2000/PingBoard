@@ -7,7 +7,15 @@ import {
   totals,
   incidentCsv,
 } from "../../main/resources/static/desk-data.js";
-import { restartLabel, span, lastMonth, fullTime } from "../../main/resources/static/desk-time.js";
+import { duration, restartLabel, span, lastMonth, fullTime } from "../../main/resources/static/desk-time.js";
+
+test("복구 기록이 없으면 숫자 0과 구분하고 평균 초를 반올림한다", () => {
+  assert.equal(duration(null), "—");
+  assert.equal(duration(0), "0초");
+  assert.equal(duration(59.8), "1분");
+  assert.equal(duration(3601), "1시간 0분");
+  assert.equal(duration(90000), "1일 1시간");
+});
 
 const now = "2026-01-01T03:00:00Z";
 const service = (id, overrides = {}) => ({

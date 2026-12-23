@@ -17,6 +17,12 @@ export const fmtTime = (t) => (t ? dateFormatter.format(new Date(t)) : "기록 �
 export const clock = (t) => (t ? clockFormatter.format(new Date(t)) : "미점검");
 export function span(start, end) {
   const s = Math.max(0, Math.floor((Date.parse(end) - Date.parse(start)) / 1000));
+  return duration(s);
+}
+
+export function duration(seconds) {
+  if (!Number.isFinite(seconds) || seconds < 0) return "—";
+  const s = Math.round(seconds);
   if (s < 60) return s + "초";
   if (s < 3600) return Math.floor(s / 60) + "분";
   if (s < 86400) return Math.floor(s / 3600) + "시간 " + Math.floor((s % 3600) / 60) + "분";

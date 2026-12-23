@@ -26,8 +26,9 @@ public class IncidentArchive {
                          @NotBlank @Size(max = 80) String zone,
                          @NotNull @Size(max = 100) String query,
                          @NotNull @Pattern(regexp = "|RECOVERED|REPLACED") String outcome,
-                         @Positive Long before) {}
-    public record Result(List<Incident> incidents, Long nextBefore) {}
+                         @Positive Long before, Boolean missingNote) {}
+    public record Summary(long total, long recovered, long replaced, long missingNotes, Double recoverySeconds) {}
+    public record Result(List<Incident> incidents, Long nextBefore, Summary summary) {}
 
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public Result search(Filter filter, boolean export) {
@@ -54,11 +55,18 @@ public class IncidentArchive {
                     .orElseThrow(() -> new IllegalArgumentException("조건을 다시 확인하고 처음부터 검색하세요."));
         }
         int limit = export ? MAX_EXPORT : PAGE_SIZE;
-        var matches = incidents.archive(start, until, boundary, cursor, filter.outcome(),
-                filter.query().strip().toLowerCase(Locale.ROOT), PageRequest.of(0, limit + 1));
-        if (matches.size() <= limit) return new Result(matches, null);
+        String query = filter.query().strip().toLowerCase(Locale.ROOT);
+        boolean missing = Boolean.TRUE.equals(filter.missingNote());
+        var totals = incidents.summarize(start, until, filter.outcome(), query, missing);
+        var summary = new Summary(totals.getTotal(), totals.getRecovered(), totals.getReplaced(),
+                totals.getMissingNotes(), totals.getRecoverySeconds());
+        if (export && summary.total() > MAX_EXPORT)
+            throw new IllegalArgumentException("2,000건을 넘었습니다. 기간이나 검색 범위를 줄이세요.");
+        var matches = incidents.archive(start, until, boundary, cursor, filter.outcome(), query,
+                missing, PageRequest.of(0, limit + 1));
+        if (matches.size() <= limit) return new Result(matches, null, summary);
         if (export) throw new IllegalArgumentException("2,000건을 넘었습니다. 기간이나 검색 범위를 줄이세요.");
         var page = matches.subList(0, limit);
-        return new Result(page, page.getLast().getId());
+        return new Result(page, page.getLast().getId(), summary);
     }
 }

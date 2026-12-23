@@ -1,5 +1,5 @@
 import { api } from "./desk-api.js";
-import { lastMonth } from "./desk-time.js";
+import { duration, lastMonth } from "./desk-time.js";
 
 export function attachArchive(renderRow, download) {
   const root = document.querySelector("#archive");
@@ -31,12 +31,22 @@ export function attachArchive(renderRow, download) {
     cursors = [];
     nextBefore = null;
     rows.replaceChildren();
-    results.hidden = csv.hidden = true;
+    results.hidden = csv.hidden = get("summary").hidden = true;
     report("양끝 날짜를 포함합니다. 최근 목록과 별도로 검색합니다.");
     root.removeAttribute("aria-busy");
   }
 
-  function paint(incidents, pages, more) {
+  function paint({ incidents, summary, nextBefore: more }, pages) {
+    get("summary").hidden = !summary;
+    if (summary) {
+      for (const field of ["total", "recovered", "replaced", "missingNotes"])
+        get(field).textContent = summary[field].toLocaleString("ko-KR") + "건";
+      const average = get("average");
+      average.textContent = duration(summary.recoverySeconds);
+      average.title = summary.recoverySeconds == null
+        ? "복구 시간 기록 없음"
+        : Math.round(summary.recoverySeconds).toLocaleString("ko-KR") + "초";
+    }
     rows.replaceChildren(...incidents.map(renderRow));
     cursors = pages;
     nextBefore = more;
@@ -57,6 +67,7 @@ export function attachArchive(renderRow, download) {
   async function search(pages, exporting = false) {
     if (root.hasAttribute("aria-busy") || !form.reportValidity()) return;
     const filter = { ...Object.fromEntries(new FormData(form)), zone, before: pages.at(-1) };
+    filter.missingNote = filter.missingNote === "true";
     const ticket = ++version;
     root.setAttribute("aria-busy", "true");
     report(exporting ? "CSV를 준비하는 중입니다." : "검색 중입니다.");
@@ -67,7 +78,7 @@ export function attachArchive(renderRow, download) {
         if (!data.incidents.length) return report("검색 결과가 바뀌었습니다. 다시 조회하세요.");
         download(data.incidents, "archive-" + filter.from + "-" + filter.to);
         report("검색 결과 " + data.incidents.length + "건을 CSV로 만들었습니다. 시각은 UTC입니다.");
-      } else paint(data.incidents, pages, data.nextBefore);
+      } else paint(data, pages);
     } catch (e) {
       if (ticket === version) report(e.message, true);
     } finally {
@@ -91,8 +102,9 @@ export function attachArchive(renderRow, download) {
     clear,
     update(incident) {
       const old = Array.from(rows.children).find((item) => item.dataset.id === String(incident.id));
-      if (old) {
-        old.replaceWith(renderRow(incident));
+      if (old || !get("summary").hidden) {
+        get("summary").hidden = true;
+        old?.replaceWith(renderRow(incident));
         report("메모를 반영했습니다. 검색 결과를 갱신하려면 다시 조회하세요.");
       }
     },
