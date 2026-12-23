@@ -52,6 +52,23 @@ class SecurityIntegrationTest {
     }
 
     @Test
+    void maintenanceEnforcesCsrfWholeMinutesAndSchedulerAvailability() throws Exception {
+        String path = "/api/monitors/1/maintenance";
+        mockMvc.perform(post(path).with(httpBasic("operator", "operator-test-fixture")))
+                .andExpect(status().isForbidden());
+        for (String n : java.util.List.of("0", "1441", "1.4", "null")) {
+            mockMvc.perform(post(path).with(csrf()).with(httpBasic("operator", "operator-test-fixture"))
+                    .header("X-Configuration-Revision", "old").contentType(MediaType.APPLICATION_JSON)
+                    .content("{\"minutes\":" + n + "}")).andExpect(status().isBadRequest());
+        }
+        mockMvc.perform(post(path).with(csrf()).with(httpBasic("operator", "operator-test-fixture"))
+                .header("X-Configuration-Revision", "old").contentType(MediaType.APPLICATION_JSON)
+                .content("{\"minutes\":15}")).andExpect(status().isConflict());
+        mockMvc.perform(get("/api/desk").with(httpBasic("operator", "operator-test-fixture")))
+                .andExpect(jsonPath("$.scheduledChecks").value(false));
+    }
+
+    @Test
     void missingIntervalAndUnlistedTargetFailValidation() throws Exception {
         for (String body : java.util.List.of(
                 """

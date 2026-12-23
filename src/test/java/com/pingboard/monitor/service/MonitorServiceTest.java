@@ -334,8 +334,94 @@ class MonitorServiceTest {
         assertThat(replacement.getLastAlertFailureAt()).isNull();
     }
 
+    @Test
+    void timedPauseKeepsIncidentOpenAndRestartsOnceAtTheBoundary() {
+        var m = create("prod");
+        Long id = m.getId();
+        stubHttpPingClient.nextResult = PingResult.failure(503, 7, "maintenance");
+        for (int i = 0; i < 3; i++) monitorService.runCheck(id);
+        var incident = desk.overview().open().getFirst();
+        var paused = monitorService.maintenance(id, 30, m.getConfigurationChangedAt().toString());
+        var end = paused.getPausedUntil();
+        assertThat(end).isEqualTo(paused.getPausedAt().plusSeconds(1800));
+        assertThat(desk.overview().services().getFirst().monitor().pausedUntil()).isEqualTo(end);
+        monitorService.restartDue(end.minusNanos(1000));
+        assertThatThrownBy(() -> monitorService.runCheck(id)).isInstanceOf(IllegalStateException.class);
+        assertThat(monitorService.findRecentChecks(id)).hasSize(3);
+        assertThat(desk.overview().open().getFirst().getId()).isEqualTo(incident.getId());
+        assertThat(recordingAlertService.recoveryCount).isZero();
+        stubHttpPingClient.nextResult = PingResult.success(204, 5);
+        monitorService.restartDue(end);
+        monitorService.restartDue(end);
+        var resumed = monitorService.findById(id);
+        assertThat(resumed.isActive()).isTrue();
+        assertThat(resumed.getPausedUntil()).isNull();
+        assertThat(monitorService.findRecentChecks(id)).hasSize(4);
+        assertThat(desk.overview().recent().getFirst().getOutcome()).isEqualTo("RECOVERED");
+        assertThat(recordingAlertService.recoveryCount).isOne();
+    }
+
+    @Test
+    void extensionManualResumeAndIndefinitePausesRespectRevisions() {
+        var m = create("dev");
+        var id = m.getId();
+        String original = m.getConfigurationChangedAt().toString();
+        var first = monitorService.maintenance(id, 1, original);
+        var stale = first.getConfigurationChangedAt().toString();
+        var later = monitorService.maintenance(id, 1440, stale);
+        assertThat(later.getPausedAt()).isEqualTo(first.getPausedAt());
+        assertThatThrownBy(() -> monitorService.resume(id, stale)).isInstanceOf(IllegalStateException.class);
+        assertThatThrownBy(() -> monitorService.pause(id, stale)).isInstanceOf(IllegalStateException.class);
+        assertThatThrownBy(() -> monitorService.maintenance(id, 1, original)).isInstanceOf(IllegalStateException.class);
+        monitorService.restartDue(first.getPausedUntil());
+        assertThat(monitorService.findById(id).isActive()).isFalse();
+        var forever = monitorService.pause(id, later.getConfigurationChangedAt().toString());
+        assertThat(forever.getPausedUntil()).isNull();
+        monitorService.restartDue(later.getPausedUntil());
+        assertThat(monitorService.findRecentChecks(id)).isEmpty();
+        var timed = monitorService.maintenance(id, 5, forever.getConfigurationChangedAt().toString());
+        monitorService.resume(id, timed.getConfigurationChangedAt().toString());
+        monitorService.restartDue(timed.getPausedUntil());
+        assertThat(monitorService.findRecentChecks(id)).hasSize(1);
+    }
+
+    @Test
+    void replacementDoesNotInheritATimedRestart() {
+        var m = create("old");
+        var timed = monitorService.maintenance(m.getId(), 20, m.getConfigurationChangedAt().toString());
+        var request = new UpdateMonitorRequest("새 대상", "https://example.com/new", 90, "dev", List.of());
+        var replaced = monitorService.update(m.getId(), request, timed.getConfigurationChangedAt().toString());
+        monitorService.restartDue(timed.getPausedUntil());
+        assertThat(replaced.getPausedUntil()).isNull();
+        assertThat(monitorService.findById(m.getId()).isActive()).isFalse();
+        assertThat(monitorService.findRecentChecks(m.getId())).isEmpty();
+    }
+
+    @Test
+    void aFailedRestartDoesNotDelayOtherMonitorsOrWaitForALongInterval() {
+        var first = create("dev");
+        var second = create("prod");
+        monitorService.runCheck(first.getId());
+        monitorService.maintenance(first.getId(), 1, first.getConfigurationChangedAt().toString());
+        var end = monitorService.maintenance(second.getId(), 2, second.getConfigurationChangedAt().toString());
+        stubHttpPingClient.throwFor = first.getUrl();
+        monitorService.restartDue(end.getPausedUntil());
+        assertThat(monitorService.findRecentChecks(second.getId())).hasSize(1);
+        stubHttpPingClient.throwFor = null;
+        monitorService.runScheduledChecks();
+        assertThat(monitorService.findRecentChecks(first.getId())).hasSize(2);
+        assertThat(monitorService.findRecentChecks(second.getId())).hasSize(1);
+    }
+
     @TestConfiguration
     static class TestConfig {
+        // Use the normal service, with the scheduler driven synchronously by each test.
+        @Bean
+        @org.springframework.context.annotation.Primary
+        CheckSchedule scheduleForTest() {
+            return new CheckSchedule(true);
+        }
+
         @Bean
         @org.springframework.context.annotation.Primary
         StubHttpPingClient httpPingClient() {

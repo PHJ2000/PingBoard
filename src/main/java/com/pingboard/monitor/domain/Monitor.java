@@ -76,6 +76,9 @@ public class Monitor {
 
     private Instant pausedAt;
 
+    // Existing pauses stay indefinite on upgrade.
+    private Instant pausedUntil;
+
     private Instant lastResumedAt;
 
     @Enumerated(EnumType.STRING)
@@ -122,7 +125,9 @@ public class Monitor {
     }
 
     public boolean dueAt(Instant now) {
-        return active && (lastCheckedAt == null || !lastCheckedAt.plusSeconds(intervalSeconds).isAfter(now));
+        return active && (lastCheckedAt == null
+                || (lastResumedAt != null && lastResumedAt.isAfter(lastCheckedAt))
+                || !lastCheckedAt.plusSeconds(intervalSeconds).isAfter(now));
     }
 
     public void markAlertFailure(Instant when) {
@@ -130,22 +135,35 @@ public class Monitor {
     }
 
     public void pause() {
-        if (!active) return;
+        if (!active && pausedUntil == null) return;
+        pauseUntil(null);
+    }
+
+    public void maintenance(int minutes) {
+        if (minutes < 1 || minutes > 1440) throw new IllegalArgumentException("정비 시간은 1~1440분입니다.");
+        pauseUntil(minutes);
+    }
+
+    private void pauseUntil(Integer minutes) {
         configurationChangedAt = Instant.now().truncatedTo(java.time.temporal.ChronoUnit.MICROS);
-        this.active = false;
-        this.pausedAt = Instant.now();
+        if (active) pausedAt = configurationChangedAt;
+        active = false;
+        pausedUntil = minutes == null ? null : configurationChangedAt.plusSeconds(minutes * 60L);
     }
 
     public void resume() {
         if (active) return;
         configurationChangedAt = Instant.now().truncatedTo(java.time.temporal.ChronoUnit.MICROS);
         this.active = true;
-        this.lastResumedAt = Instant.now();
+        this.lastResumedAt = configurationChangedAt;
+        this.pausedUntil = null;
     }
 
     public void updateDetails(String name, String url, Integer intervalSeconds, String environment, Set<String> tags) {
         configurationChangedAt = Instant.now().truncatedTo(java.time.temporal.ChronoUnit.MICROS);
         if (!this.url.equals(url)) {
+            // A scheduled restart only applies to the original target.
+            pausedUntil = null;
             targetChangedAt = configurationChangedAt;
             status = MonitorStatus.UNKNOWN;
             lastCheckedAt = null;

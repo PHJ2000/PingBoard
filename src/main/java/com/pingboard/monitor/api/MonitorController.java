@@ -4,6 +4,8 @@ import com.pingboard.monitor.api.dto.CheckResultResponse;
 import com.pingboard.monitor.api.dto.CreateMonitorRequest;
 import com.pingboard.monitor.api.dto.DashboardSummaryResponse;
 import com.pingboard.monitor.api.dto.MonitorResponse;
+import com.pingboard.monitor.api.dto.MaintenanceRequest;
+import org.springframework.web.bind.annotation.RequestHeader;
 import com.pingboard.monitor.api.dto.UpdateMonitorRequest;
 import com.pingboard.monitor.service.MonitorService;
 import jakarta.validation.Valid;
@@ -64,17 +66,25 @@ public class MonitorController {
 
     @PatchMapping("/{monitorId}")
     public MonitorResponse update(@PathVariable Long monitorId, @Valid @RequestBody UpdateMonitorRequest request,
-            @org.springframework.web.bind.annotation.RequestHeader(name = "X-Configuration-Revision", required = false) String revision) {
+            @RequestHeader(name = "X-Configuration-Revision", required = false) String revision) {
         return MonitorResponse.from(monitorService.update(monitorId, request, revision));
     }
 
+    @PostMapping("/{monitorId}/maintenance")
+    public MonitorResponse maintenance(@PathVariable Long monitorId, @Valid @RequestBody MaintenanceRequest request,
+            @RequestHeader("X-Configuration-Revision") String revision) {
+        return MonitorResponse.from(monitorService.maintenance(monitorId, request.minutes().intValueExact(), revision));
+    }
+
     @PostMapping("/{monitorId}/pause")
-    public MonitorResponse pause(@PathVariable Long monitorId) {
-        return MonitorResponse.from(monitorService.pause(monitorId));
+    public MonitorResponse pause(@PathVariable Long monitorId,
+            @RequestHeader(name = "X-Configuration-Revision", required = false) String revision) {
+        return MonitorResponse.from(monitorService.pause(monitorId, revision));
     }
 
     @PostMapping("/{monitorId}/resume")
-    public MonitorResponse resume(@PathVariable Long monitorId) {
-        return MonitorResponse.from(monitorService.resume(monitorId));
+    public MonitorResponse resume(@PathVariable Long monitorId,
+            @RequestHeader(name = "X-Configuration-Revision", required = false) String revision) {
+        return MonitorResponse.from(monitorService.resume(monitorId, revision));
     }
 }

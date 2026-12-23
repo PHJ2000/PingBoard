@@ -29,6 +29,7 @@ public class MonitorService {
     private final IncidentRepository incidents;
     private final CheckRunner runner;
     private final TransactionTemplate transaction;
+    private final CheckSchedule schedule;
     private final TargetCatalog targets;
 
     @Transactional
@@ -80,10 +81,7 @@ public class MonitorService {
     @Transactional
     public Monitor update(Long id, UpdateMonitorRequest request, String expectedRevision) {
         targets.require(request.url());
-        Monitor monitor = locked(id);
-        if (expectedRevision != null && !expectedRevision.equals(String.valueOf(monitor.getConfigurationChangedAt()))) {
-            throw new IllegalStateException("다른 창에서 설정을 변경했습니다. 새로고침 후 다시 시도하세요.");
-        }
+        Monitor monitor = locked(id, expectedRevision);
         if (!monitor.getUrl().equals(request.url())) {
             incidents.lockOpenByMonitorId(id)
                     .ifPresent(i -> i.close("REPLACED", Instant.now()));
@@ -95,24 +93,61 @@ public class MonitorService {
 
     @Transactional
     public Monitor pause(Long id) {
-        Monitor monitor = locked(id);
+        return pause(id, null);
+    }
+
+    @Transactional
+    public Monitor maintenance(Long id, int minutes, String revision) {
+        if (!schedule.enabled()) throw new IllegalStateException("자동 점검이 꺼져 정비 후 재개할 수 없습니다.");
+        Monitor monitor = locked(id, revision);
+        targets.require(monitor.getUrl());
+        monitor.maintenance(minutes);
+        return monitor;
+    }
+
+    @Transactional
+    public Monitor pause(Long id, String revision) {
+        Monitor monitor = locked(id, revision);
         monitor.pause();
         return monitor;
     }
 
     public Monitor resume(Long id) {
+        return resume(id, null);
+    }
+
+    public Monitor resume(Long id, String revision) {
+        restart(id, revision, null);
+        return findById(id);
+    }
+
+    private void restart(Long id, String revision, Instant deadline) {
         Boolean changed = transaction.execute(status -> {
-            Monitor monitor = locked(id);
+            Monitor monitor = locked(id, revision);
             if (monitor.isActive()) return false;
+            // A user can extend or cancel maintenance between the candidate query and the lock.
+            if (deadline != null && (monitor.getPausedUntil() == null
+                    || monitor.getPausedUntil().isAfter(deadline)
+                    || !targets.entries().contains(monitor.getUrl()))) return false;
             targets.require(monitor.getUrl());
             monitor.resume();
             return true;
         });
         if (Boolean.TRUE.equals(changed)) runCheck(id);
-        return findById(id);
+    }
+
+    void restartDue(Instant now) {
+        for (Long id : monitors.dueForRestart(now)) {
+            try {
+                restart(id, null, now);
+            } catch (RuntimeException ex) {
+                log.warn("Restart unavailable for monitor {} ({})", id, ex.getClass().getSimpleName());
+            }
+        }
     }
 
     public void runScheduledChecks() {
+        restartDue(Instant.now());
         for (Long id : monitors.activeIds()) {
             try {
                 runner.run(id, true);
@@ -122,8 +157,12 @@ public class MonitorService {
         }
     }
 
-    private Monitor locked(Long id) {
-        return monitors.lockById(id).orElseThrow(() -> new MonitorNotFoundException(id));
+    private Monitor locked(Long id, String revision) {
+        Monitor monitor = monitors.lockById(id).orElseThrow(() -> new MonitorNotFoundException(id));
+        if (revision != null && !revision.equals(String.valueOf(monitor.getConfigurationChangedAt()))) {
+            throw new IllegalStateException("다른 창에서 설정을 변경했습니다. 새로고침 후 다시 시도하세요.");
+        }
+        return monitor;
     }
 
     private Set<String> sanitizeTags(List<String> tags) {

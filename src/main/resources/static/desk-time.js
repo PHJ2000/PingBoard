@@ -20,3 +20,11 @@ export function span(start, end) {
   if (s < 86400) return Math.floor(s / 3600) + "시간 " + Math.floor((s % 3600) / 60) + "분";
   return Math.floor(s / 86400) + "일 " + Math.floor((s % 86400) / 3600) + "시간";
 }
+
+export function restartLabel(monitor, desk) {
+  if (monitor.active || !monitor.pausedUntil) return "";
+  if (!desk.targets.includes(monitor.url)) return "주소 설정 필요";
+  if (!desk.scheduledChecks) return "자동 점검 꺼짐";
+  if (Date.parse(monitor.pausedUntil) <= Date.parse(desk.now)) return "재개 대기 중";
+  return fmtTime(monitor.pausedUntil) + " 재개 예정";
+}

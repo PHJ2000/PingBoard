@@ -2,6 +2,7 @@ package com.pingboard.monitor.repository;
 
 import com.pingboard.monitor.domain.Monitor;
 import com.pingboard.monitor.domain.MonitorStatus;
+import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
 import jakarta.persistence.LockModeType;
@@ -23,4 +24,7 @@ public interface MonitorRepository extends JpaRepository<Monitor, Long> {
 
     @Query("select m.id from Monitor m where m.active = true order by m.id")
     List<Long> activeIds();
+
+    @Query("select m.id from Monitor m where m.active = false and m.pausedUntil <= :now order by m.pausedUntil, m.id")
+    List<Long> dueForRestart(@Param("now") Instant now);
 }

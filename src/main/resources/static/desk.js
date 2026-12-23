@@ -1,6 +1,6 @@
 import { indexDesk, filterRows, issueState, totals, rate, incidentCsv, labels, incidentLabels } from "./desk-data.js";
 import { api, sessionToken } from "./desk-api.js";
-import { clock, fmtTime, span } from "./desk-time.js";
+import { clock, fmtTime, restartLabel, span } from "./desk-time.js";
 
 const $ = (s) => document.querySelector(s);
 const modal = $("#modal");
@@ -117,6 +117,8 @@ function serviceRow({ monitor: m, hours }) {
         " 주기",
     ),
   );
+  const restart = restartLabel(m, desk);
+  if (restart) name.append(el("small", "restart", restart));
   const h = totals(hours);
   const last = el(
     "span",
@@ -367,7 +369,8 @@ function editor(current = null) {
     const warning = el(
       "p",
       "notice",
-      "주소를 바꾸면 기존 장애를 대상 변경으로 종료하고 새 주소의 이력을 따로 집계합니다.",
+      "주소를 바꾸면 기존 장애를 대상 변경으로 종료하고 새 주소의 이력을 따로 집계합니다." +
+        (current.pausedUntil ? " 자동 재개 예약을 해제하고 일시정지를 유지합니다." : ""),
     );
     form.querySelector("button").before(warning);
     const check = () => (warning.hidden = fields.url.value === current.url);
@@ -408,6 +411,28 @@ function editor(current = null) {
   });
   fields.name.focus();
 }
+function maintenancePanel(m, change) {
+  const panel = el("details", "maintenance");
+  panel.append(el("summary", "", m.pausedUntil ? "재개 시각 변경" : "정비 시간 정하기"));
+  const input = el("input");
+  Object.assign(input, { type: "number", name: "minutes", min: "1", max: "1440", step: "1", value: "30", required: true });
+  const submit = el("button", "primary", m.pausedUntil ? "지금부터 다시 설정" : "정비 시작");
+  const form = el(
+    "form", "stack",
+    el("label", "", "지금부터 정비할 시간 (분)", input),
+    el("p", "hint", "1~1,440분 동안 점검을 멈춥니다. 정비가 끝나면 자동으로 점검을 재개합니다. 기존 장애 기록은 유지됩니다."),
+    submit,
+  );
+  form.addEventListener("submit", (e) => {
+    e.preventDefault();
+    run(submit, () => change("maintenance", { minutes: input.valueAsNumber }));
+  });
+  panel.append(form);
+  if (m.pausedUntil)
+    panel.append(btn("자동 재개 취소 · 일시정지 유지", () => change("pause")));
+  return panel;
+}
+
 async function openService(id) {
   const revision = ++panelRevision;
   const record = desk.services.find((s) => s.monitor.id === id);
@@ -443,14 +468,18 @@ async function openService(id) {
     list.append(item);
   }
   if (!checks.length) list.append(el("p", "hint", "아직 점검 기록이 없습니다."));
-  const change = async (action) => {
-    await api("/api/monitors/" + id + "/" + action, "POST");
+  const restart = restartLabel(m, desk);
+  const change = async (action, body) => {
+    const headers = action === "checks" ? {} : { "X-Configuration-Revision": String(m.configurationChangedAt) };
+    const updated = await api("/api/monitors/" + id + "/" + action, "POST", body, headers);
     await load();
     if (!modal.open || panelRevision !== opened) return;
     if (action === "checks") await openService(id);
     else {
       modal.close();
-      message(m.name + (action === "pause" ? " 점검을 일시정지했습니다." : " 점검을 재개했습니다."));
+      if (action === "maintenance")
+        message(m.name + " · " + fmtTime(updated.pausedUntil) + "부터 점검을 재개할 예정입니다.");
+      else message(m.name + (action === "pause" ? " 점검을 일시정지했습니다." : " 점검을 재개했습니다."));
     }
   };
   const pause = btn(m.active ? "일시정지" : "점검 재개", () => change(m.active ? "pause" : "resume"));
@@ -471,7 +500,12 @@ async function openService(id) {
     m.name,
     head,
     history(record.hours),
+    restart ? el("p", "notice", "정비 중 · " + restart +
+      (!desk.scheduledChecks || !configured ? " · 자동으로 재개할 수 없습니다." : "")) : null,
     action,
+    configured && desk.scheduledChecks
+      ? maintenancePanel(m, change)
+      : m.pausedUntil ? btn("자동 재개 취소 · 일시정지 유지", () => change("pause")) : null,
     configured
       ? null
       : el("p", "notice", "운영 설정에서 점검 주소를 확인하세요. 현재 자동 점검이 중지됐습니다."),

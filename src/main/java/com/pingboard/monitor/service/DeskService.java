@@ -25,11 +25,13 @@ public class DeskService {
     private final CheckResultRepository checks;
     private final TargetCatalog targets;
     private final AlertProperties alerts;
+    private final CheckSchedule schedule;
 
     public record Hour(int hour, long total, long successes) {}
     public record Status(MonitorResponse monitor, List<Hour> hours) {}
     public record Desk(Instant now, Instant since, List<String> targets, List<Status> services,
-                       List<Incident> open, List<Incident> recent, boolean alertsEnabled, int threshold) {}
+                       List<Incident> open, List<Incident> recent, boolean alertsEnabled, int threshold,
+                       boolean scheduledChecks) {}
 
     private static final int PAGE_SIZE = 25;
     public record Evidence(List<CheckResultResponse> checks, Long nextAfter, long failures,
@@ -68,7 +70,7 @@ public class DeskService {
                 .toList();
         return new Desk(now, start, targets.entries(), statuses, incidents.findAllByClosedAtIsNullOrderByOpenedAtDesc(),
                 incidents.findTop100ByClosedAtGreaterThanEqualOrderByClosedAtDesc(now.minus(30, ChronoUnit.DAYS)),
-                alerts.isEnabled(), alerts.getFailureThreshold());
+                alerts.isEnabled(), alerts.getFailureThreshold(), schedule.enabled());
     }
 
     @Transactional

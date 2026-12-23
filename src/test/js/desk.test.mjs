@@ -7,7 +7,7 @@ import {
   totals,
   incidentCsv,
 } from "../../main/resources/static/desk-data.js";
-import { span } from "../../main/resources/static/desk-time.js";
+import { restartLabel, span } from "../../main/resources/static/desk-time.js";
 
 const now = "2026-01-01T03:00:00Z";
 const service = (id, overrides = {}) => ({
@@ -111,4 +111,15 @@ test("경과 시간은 서버의 시작·종료 시각으로 계산한다", () =
   assert.equal(span(now, "2026-01-01T02:59:59Z"), "0초");
   assert.equal(span(now, "2026-01-01T04:59:59Z"), "1시간 59분");
   assert.equal(span(now, "2026-01-02T05:30:00Z"), "1일 2시간");
+});
+
+test("timed restarts use server time and expose blocked restarts", () => {
+  const scheduled = { ...desk, scheduledChecks: true };
+  const m = { active: false, url: "a", pausedUntil: "2026-01-01T03:01:00Z" };
+  assert.match(restartLabel(m, scheduled), /재개 예정$/);
+  assert.equal(restartLabel(m, { ...scheduled, now: m.pausedUntil }), "재개 대기 중");
+  assert.equal(restartLabel(m, desk), "자동 점검 꺼짐");
+  assert.equal(restartLabel({ ...m, url: "missing" }, scheduled), "주소 설정 필요");
+  assert.equal(restartLabel({ ...m, active: true }, scheduled), "");
+  assert.equal(restartLabel({ ...m, pausedUntil: null }, scheduled), "");
 });
