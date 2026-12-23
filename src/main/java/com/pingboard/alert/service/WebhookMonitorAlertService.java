@@ -3,22 +3,28 @@ package com.pingboard.alert.service;
 import com.pingboard.alert.config.AlertProperties;
 import com.pingboard.alert.config.AlertProvider;
 import com.pingboard.monitor.domain.Monitor;
+import java.time.Duration;
 import java.util.Map;
 import lombok.RequiredArgsConstructor;
-import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.MediaType;
+import org.springframework.http.client.SimpleClientHttpRequestFactory;
 import org.springframework.stereotype.Service;
 import org.springframework.util.StringUtils;
 import org.springframework.web.client.RestClient;
-import java.time.Duration;
-import com.pingboard.monitor.service.SimpleClientHttpRequestFactoryBuilder;
 
-@Slf4j
 @Service
 @RequiredArgsConstructor
 public class WebhookMonitorAlertService implements MonitorAlertService {
 
     private final AlertProperties alertProperties;
+    private final RestClient client = webhookClient();
+
+    private static RestClient webhookClient() {
+        var factory = new SimpleClientHttpRequestFactory();
+        factory.setConnectTimeout(Duration.ofSeconds(3));
+        factory.setReadTimeout(Duration.ofSeconds(5));
+        return RestClient.builder().requestFactory(factory).build();
+    }
 
     @Override
     public void notifyFailure(Monitor monitor) {
@@ -34,9 +40,7 @@ public class WebhookMonitorAlertService implements MonitorAlertService {
         if (!StringUtils.hasText(alertProperties.getWebhookUrl())) {
             throw new IllegalStateException("Webhook URL is required when alerts are enabled.");
         }
-        var requestFactory = new SimpleClientHttpRequestFactoryBuilder(Duration.ofSeconds(3),
-                Duration.ofSeconds(5)).build();
-        var status = RestClient.builder().requestFactory(requestFactory).build()
+        var status = client
                 .post().uri(alertProperties.getWebhookUrl()).contentType(MediaType.APPLICATION_JSON)
                 .body(payload(message)).retrieve().toBodilessEntity().getStatusCode();
         if (!status.is2xxSuccessful()) throw new IllegalStateException("Delivery was not accepted.");
