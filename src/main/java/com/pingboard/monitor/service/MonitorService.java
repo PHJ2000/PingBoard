@@ -13,6 +13,7 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
+import java.util.function.Consumer;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -137,22 +138,20 @@ public class MonitorService {
     }
 
     void restartDue(Instant now) {
-        for (Long id : monitors.dueForRestart(now)) {
-            try {
-                restart(id, null, now);
-            } catch (RuntimeException ex) {
-                log.warn("Restart unavailable for monitor {} ({})", id, ex.getClass().getSimpleName());
-            }
-        }
+        runIndependently(monitors.dueForRestart(now), "Restart", id -> restart(id, null, now));
     }
 
     public void runScheduledChecks() {
         restartDue(Instant.now());
-        for (Long id : monitors.activeIds()) {
+        runIndependently(monitors.activeIds(), "Check", id -> runner.run(id, true));
+    }
+
+    private void runIndependently(List<Long> ids, String operation, Consumer<Long> action) {
+        for (Long id : ids) {
             try {
-                runner.run(id, true);
+                action.accept(id);
             } catch (RuntimeException ex) {
-                log.warn("Check unavailable for monitor {} ({})", id, ex.getClass().getSimpleName());
+                log.warn("{} unavailable for monitor {} ({})", operation, id, ex.getClass().getSimpleName());
             }
         }
     }

@@ -335,6 +335,20 @@ class MonitorServiceTest {
     }
 
     @Test
+    void aFailedFirstCheckDoesNotBlockOtherMonitorsLeavingMaintenance() {
+        var first = create("dev");
+        var second = create("prod");
+        monitorService.maintenance(first.getId(), 1, first.getConfigurationChangedAt().toString());
+        var last = monitorService.maintenance(second.getId(), 1, second.getConfigurationChangedAt().toString());
+        stubHttpPingClient.throwFor = first.getUrl();
+        monitorService.restartDue(last.getPausedUntil());
+        assertThat(monitorService.findById(first.getId()).isActive()).isTrue();
+        assertThat(monitorService.findById(second.getId()).isActive()).isTrue();
+        assertThat(monitorService.findRecentChecks(first.getId())).isEmpty();
+        assertThat(monitorService.findRecentChecks(second.getId())).hasSize(1);
+    }
+
+    @Test
     void timedPauseKeepsIncidentOpenAndRestartsOnceAtTheBoundary() {
         var m = create("prod");
         Long id = m.getId();
