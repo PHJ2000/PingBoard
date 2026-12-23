@@ -1102,3 +1102,87 @@ dd {
     text-align: right;
   }
 }
+
+#archive {
+  margin-bottom: 18px;
+  overflow: clip;
+}
+#archive summary {
+  cursor: pointer;
+  font-weight: 700;
+  padding: 16px 20px;
+  color: var(--brand);
+  outline-offset: -4px;
+}
+#archive summary span {
+  display: inline-block;
+  margin-left: 6px;
+  font-size: 0.89rem;
+  font-weight: 500;
+  color: var(--muted);
+}
+#archive-form {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr)) 1.7fr auto;
+  gap: 12px;
+  align-items: end;
+  padding: 0 20px 15px;
+}
+#archive-form label {
+  display: grid;
+  font-size: 0.9rem;
+  font-weight: 600;
+  min-width: 0;
+  gap: 5px;
+}
+#archive-form input, #archive-form select {
+  width: 100%;
+  min-height: 42px;
+  font-size: 1rem;
+  font-weight: 400;
+  max-width: none;
+}
+.archive-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  padding: 0 20px 16px;
+  color: var(--muted);
+  font-size: 0.9rem;
+}
+#archive-status.error {
+  color: #a32421;
+}
+#archive-results:focus-visible {
+  outline-offset: -3px;
+}
+#archive-results .last {
+  white-space: normal;
+}
+@media (max-width: 960px) {
+  #archive-form {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  #archive-form label:last-of-type {
+    grid-column: span 2;
+  }
+}
+@media (max-width: 660px) {
+  #archive-form {
+    grid-template-columns: 1fr 1fr;
+    padding-inline: 15px;
+  }
+  #archive-form label:last-of-type, #archive-form button {
+    grid-column: 1/-1;
+  }
+  #archive-form input, #archive-form select {
+    padding-inline: 7px;
+  }
+}
+@media (max-width: 415px) {
+  #archive-form {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

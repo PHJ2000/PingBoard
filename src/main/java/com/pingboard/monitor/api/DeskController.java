@@ -2,6 +2,7 @@ package com.pingboard.monitor.api;
 
 import com.pingboard.monitor.domain.Incident;
 import com.pingboard.monitor.service.DeskService;
+import com.pingboard.monitor.service.IncidentArchive;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Size;
@@ -15,6 +16,13 @@ import org.springframework.web.bind.annotation.*;
 @RequiredArgsConstructor
 public class DeskController {
     private final DeskService desk;
+    private final IncidentArchive archive;
+
+    @PostMapping("/incidents/archive")
+    public IncidentArchive.Result history(@Valid @RequestBody IncidentArchive.Filter filter,
+                                          @RequestParam(defaultValue = "false") boolean export) {
+        return archive.search(filter, export);
+    }
 
     @GetMapping
     public DeskService.Desk overview() {

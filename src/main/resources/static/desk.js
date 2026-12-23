@@ -1,6 +1,7 @@
 import { indexDesk, filterRows, issueState, totals, rate, incidentCsv, labels, incidentLabels } from "./desk-data.js";
+import { attachArchive } from "./desk-archive.js";
 import { api, sessionToken } from "./desk-api.js";
-import { clock, fmtTime, restartLabel, span } from "./desk-time.js";
+import { clock, fmtTime, fullTime, restartLabel, span } from "./desk-time.js";
 
 const $ = (s) => document.querySelector(s);
 const modal = $("#modal");
@@ -146,8 +147,11 @@ function serviceRow({ monitor: m, hours }) {
   row.title = m.name + " 상세 보기";
   return row;
 }
-function issueRow(i) {
+const archive = attachArchive((i) => issueRow(i, true), downloadCsv);
+
+function issueRow(i, archived = false) {
   const row = btn("", () => openIncident(i), "grid row");
+  row.dataset.id = i.id;
   row.append(
     el("span", "service", el("b", "", i.monitorName), el("small", "", i.environment + " · #" + i.id)),
     badge(issueState(i)),
@@ -157,7 +161,7 @@ function issueRow(i) {
       el("b", "", i.reason || "실패 " + i.failures + "회"),
       el("small", "", i.note || "메모 없음"),
     ),
-    el("span", "last", fmtTime(i.openedAt)),
+    el("span", "last", archived ? fullTime(i.closedAt) : fmtTime(i.openedAt)),
     el("span", "checked", span(i.openedAt, i.closedAt || desk.now)),
     el("span", "chev", "›"),
   );
@@ -248,6 +252,7 @@ function render() {
   const scope = board.inEnvironment(env);
   renderHeader(scope.services, scope.incidents);
   $("#export").hidden = !issues;
+  $("#archive").hidden = !issues;
   $("#create").hidden = issues;
   $("#create").disabled = !desk.targets.length;
   $("#board").classList.toggle("events", issues);
@@ -274,7 +279,7 @@ function render() {
   const pages = Math.ceil(filtered.length / size);
   page = Math.max(1, Math.min(pages, page));
   $("#rows").replaceChildren(
-    ...filtered.slice(size * (page - 1), size * page).map(issues ? issueRow : serviceRow),
+    ...filtered.slice(size * (page - 1), size * page).map(issues ? (i) => issueRow(i) : serviceRow),
   );
   if (!filtered.length) {
     const empty = el("div", "empty");
@@ -333,6 +338,7 @@ function reset() {
 function route() {
   panelRevision++;
   if (modal.open) modal.close();
+  archive.clear();
   issues = location.hash === "#incidents";
   const title = issues ? "장애 기록" : "서비스 현황";
   document.title = title + " · PingBoard";
@@ -574,8 +580,8 @@ function openIncident(i) {
   const meta = el(
     "dl",
     "facts",
-    field("발생", fmtTime(i.openedAt)),
-    field("종료", i.closedAt ? fmtTime(i.closedAt) : "진행 중"),
+    field("발생", fullTime(i.openedAt)),
+    field("종료", i.closedAt ? fullTime(i.closedAt) : "진행 중"),
     field("경과 시간", span(i.openedAt, i.closedAt || desk.now)),
     field("실패", i.failures + "회 · " + (i.reason || "응답 없음")),
     field(
@@ -590,6 +596,7 @@ function openIncident(i) {
   const write = async (method, path, body) => {
     const revision = panelRevision;
     const updated = await api("/api/desk/incidents/" + i.id + path, method, body);
+    archive.update(updated);
     await load();
     if (!modal.open || panelRevision !== revision) return;
     openIncident(updated);
@@ -625,11 +632,11 @@ function openIncident(i) {
     save,
   );
 }
-function exportCsv() {
-  const csv = incidentCsv(filtered);
+function downloadCsv(rows, name) {
+  const csv = incidentCsv(rows);
   const link = el("a", "");
   link.href = URL.createObjectURL(new Blob(["\ufeff", csv], { type: "text/csv;charset=UTF-8" }));
-  link.download = "pingboard-" + desk.now.slice(0, 10) + ".csv";
+  link.download = "pingboard-" + name + ".csv";
   link.click();
   setTimeout(() => URL.revokeObjectURL(link.href), 5000);
 }
@@ -675,7 +682,7 @@ $("#environment").onchange = (e) => {
   page = 1;
   render();
 };
-$("#export").onclick = exportCsv;
+$("#export").onclick = () => downloadCsv(filtered, desk.now.slice(0, 10));
 window.addEventListener("hashchange", route);
 window.addEventListener("pageshow", (e) => {
   if (e.persisted) location.reload();

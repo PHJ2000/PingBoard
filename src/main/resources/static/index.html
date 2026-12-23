@@ -59,6 +59,37 @@
       <p id="notice" role="status" hidden></p>
       <section id="summary" class="panel summary" aria-label="선택한 환경의 상태" hidden></section>
       <div id="attention" hidden></div>
+      <details id="archive" class="panel events" hidden>
+        <summary>지난 장애 검색 <span>종료일 기준 · 최대 93일씩</span></summary>
+        <form id="archive-form">
+          <label>시작일<input type="date" name="from" required /></label>
+          <label>마지막 날<input type="date" name="to" required /></label>
+          <label>종료 사유
+            <select name="outcome">
+              <option value="">전체</option>
+              <option value="RECOVERED">복구</option>
+              <option value="REPLACED">대상 변경</option>
+            </select>
+          </label>
+          <label>검색어<input name="query" type="search" maxlength="100" placeholder="서비스명, 환경, 원인, 메모" /></label>
+          <button class="primary" type="submit">지난 장애 조회</button>
+        </form>
+        <div class="archive-actions">
+          <p id="archive-status" role="status"></p>
+          <button type="button" id="archive-export" hidden>검색 결과 CSV</button>
+        </div>
+        <div id="archive-results" aria-label="지난 장애 검색 결과" role="region" tabindex="-1" hidden>
+          <div class="labels grid" aria-hidden="true">
+            <span>서비스</span><span>종료 사유</span><span>원인 · 메모</span><span>종료 시각</span><span>경과 시간</span><span></span>
+          </div>
+          <div id="archive-rows"></div>
+          <div class="pager" id="archive-pager" hidden>
+            <button type="button" id="archive-prev">이전 25건</button>
+            <span id="archive-number"></span>
+            <button type="button" id="archive-next">다음 25건</button>
+          </div>
+        </div>
+      </details>
       <section class="panel board" id="board" aria-label="점검 목록">
         <div class="bar">
           <h2 id="list-title">서비스 <span id="count"></span></h2>

@@ -11,6 +11,7 @@ import lombok.NoArgsConstructor;
 @Entity
 @Table(name = "incidents", indexes = {
         @Index(name = "ix_incident_recent", columnList = "opened_at"),
+        @Index(name = "ix_incident_closed", columnList = "closed_at,id"),
         @Index(name = "ix_incident_open", columnList = "monitor_id,closed_at")
 })
 @NoArgsConstructor(access = AccessLevel.PROTECTED)

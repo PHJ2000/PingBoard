@@ -5,6 +5,8 @@ const dateFormatter = new Intl.DateTimeFormat("ko-KR", {
   minute: "2-digit",
   hourCycle: "h23",
 });
+const dated = new Intl.DateTimeFormat("ko-KR", { ...dateFormatter.resolvedOptions(), year: "numeric" });
+export const fullTime = (time) => dated.format(new Date(time));
 const clockFormatter = new Intl.DateTimeFormat("ko-KR", {
   hour: "2-digit",
   minute: "2-digit",
@@ -27,4 +29,15 @@ export function restartLabel(monitor, desk) {
   if (!desk.scheduledChecks) return "자동 점검 꺼짐";
   if (Date.parse(monitor.pausedUntil) <= Date.parse(desk.now)) return "재개 대기 중";
   return fmtTime(monitor.pausedUntil) + " 재개 예정";
+}
+
+export function lastMonth(today) {
+  const date = new Date(today);
+  const ymd = () =>
+    [date.getFullYear(), date.getMonth() + 1, date.getDate()]
+      .map((n) => String(n).padStart(2, "0"))
+      .join("-");
+  const to = ymd();
+  date.setDate(date.getDate() - 29);
+  return { from: ymd(), to };
 }

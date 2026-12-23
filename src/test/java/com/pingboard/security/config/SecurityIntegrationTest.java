@@ -69,6 +69,24 @@ class SecurityIntegrationTest {
     }
 
     @Test
+    void incidentArchiveRequiresLoginCsrfAndAValidatedFilter() throws Exception {
+        var path = "/api/desk/incidents/archive?export=true";
+        var auth = httpBasic("operator", "operator-test-fixture");
+        var body = """
+                {"from":"2026-06-01","to":"2026-06-30","zone":"Asia/Seoul","outcome":"RECOVERED","query":""}
+                """;
+        mockMvc.perform(post(path).with(csrf())).andExpect(status().isUnauthorized());
+        mockMvc.perform(post(path).with(auth)).andExpect(status().isForbidden());
+        mockMvc.perform(post(path).with(auth).with(csrf()).contentType(MediaType.APPLICATION_JSON).content(body))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.incidents").isArray());
+        for (var invalid : java.util.List.of("{}", body.replace("RECOVERED", "OPEN"),
+                body.replace("Asia/Seoul", "unknown"), body.replace("2026-06-01", "2025-06-01"))) {
+            mockMvc.perform(post(path).with(auth).with(csrf()).contentType(MediaType.APPLICATION_JSON).content(invalid))
+                    .andExpect(status().isBadRequest());
+        }
+    }
+
+    @Test
     void missingIntervalAndUnlistedTargetFailValidation() throws Exception {
         for (String body : java.util.List.of(
                 """

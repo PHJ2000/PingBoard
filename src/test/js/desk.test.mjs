@@ -7,7 +7,7 @@ import {
   totals,
   incidentCsv,
 } from "../../main/resources/static/desk-data.js";
-import { restartLabel, span } from "../../main/resources/static/desk-time.js";
+import { restartLabel, span, lastMonth, fullTime } from "../../main/resources/static/desk-time.js";
 
 const now = "2026-01-01T03:00:00Z";
 const service = (id, overrides = {}) => ({
@@ -122,4 +122,12 @@ test("timed restarts use server time and expose blocked restarts", () => {
   assert.equal(restartLabel({ ...m, url: "missing" }, scheduled), "주소 설정 필요");
   assert.equal(restartLabel({ ...m, active: true }, scheduled), "");
   assert.equal(restartLabel({ ...m, pausedUntil: null }, scheduled), "");
+});
+
+test("지난 장애 기본 검색은 현지 자정과 연도 경계를 지나도 오늘을 포함한 30일", () => {
+  const start = new Date(2026, 0, 1, 0, 1);
+  assert.deepEqual(lastMonth(start), { from: "2025-12-03", to: "2026-01-01" });
+  assert.equal(start.getFullYear(), 2026);
+  assert.deepEqual(lastMonth(new Date(2024, 2, 29, 23, 59)), { from: "2024-02-29", to: "2024-03-29" });
+  assert.match(fullTime(start), /2026/);
 });
